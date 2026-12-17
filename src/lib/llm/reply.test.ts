@@ -65,6 +65,13 @@ describe("templates", () => {
     expect(t).toBe("Got it: riya@example.com, 6 months. Could you share your current role (or if you're studying)?");
   });
 
+  it("a program question with details: answers first, then asks for the next ones", () => {
+    const t = templateReply(input([{ type: "PROGRAM_INFO", programId: PM.id }, ask(["email", "experience"])]));
+    expect(t).toContain("A 6-month program on product thinking.");
+    expect(t.indexOf("product thinking")).toBeLessThan(t.indexOf("email"));
+    expect(t).toMatch(/your email.*experience/);
+  });
+
   it("the lead recap lists all six, phone included", () => {
     const t = templateReply(input([{ type: "CREATE_LEAD", lead: LEAD, reactivateLeadId: null }]));
     expect(t).toBe(

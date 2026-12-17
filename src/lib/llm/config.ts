@@ -12,10 +12,12 @@
 // Nemotron free: 490–1,000 hidden tokens (it hit the cap); minimal doesn't
 // stop it, none does (0, ~2.8 s). Haiku doesn't reason unless asked.
 // GLM 5.3 free was the free option until its shared pool kept returning 429.
+// `note`: shown under the name in the popup. The free model got 85% of eval
+// turns right (Haiku 97%) and saves some wrong values code can't catch.
 export const MODELS = [
-  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", tier: "default", temperature: false, reasoning: null },
-  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", tier: "backup", temperature: false, reasoning: "minimal" },
-  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5 (free, rate-limited)", tier: "free", temperature: true, reasoning: "none" },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", tier: "default", temperature: false, reasoning: null, note: null },
+  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", tier: "backup", temperature: false, reasoning: "minimal", note: null },
+  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5", tier: "free", temperature: true, reasoning: "none", note: "Free, less accurate. Best for a quick try." },
 ] as const;
 
 const entry = (model: string) => MODELS.find((m) => m.id === model);

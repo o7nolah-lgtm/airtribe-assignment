@@ -319,6 +319,23 @@ describe("row 9: tell me about X", () => {
     expect(d.contact.interestedProgramId).toBe(DA.id);
     expect(d.conversation.activeFlow).toBe("lead");
   });
+
+  // "hi I'm Riya, tell me about the PM course", read only as program_question
+  // (Luna did this in the eval): no lead_interest, still a lead.
+  it("with no lead_interest: saves the details, answers, and asks for the next ones (never the name)", () => {
+    const d = run(said({ intents: ["greeting", "program_question"], accepted: { name: "Riya Sharma", programId: PM.id } }));
+    expect(d.rules).toContain("9");
+    expect(types(d)).toEqual(["PROGRAM_INFO", "ASK_MISSING"]);
+    expect(action(d, "PROGRAM_INFO").programId).toBe(PM.id);
+    expect(d.contact.set).toEqual({ name: "Riya Sharma" });
+    expect(d.contact.interestedProgramId).toBe(PM.id);
+    const asked = action(d, "ASK_MISSING").fields;
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThanOrEqual(2);
+    expect(asked).not.toContain("name");
+    expect(asked).not.toContain("program");
+    expect(d.conversation.activeFlow).toBe("lead");
+  });
 });
 
 describe("row 10: correction to a program with no lead", () => {

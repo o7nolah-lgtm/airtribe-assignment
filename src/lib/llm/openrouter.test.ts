@@ -79,6 +79,14 @@ describe("callStructured: the request", () => {
     expect((fetch.calls[0]!.body as Record<string, unknown>).reasoning).toEqual(reasoning);
   });
 
+  it("the popup labels the free model as less accurate, and only that one", () => {
+    expect(MODELS.map((m) => [m.tier, m.note])).toEqual([
+      ["default", null],
+      ["backup", null],
+      ["free", "Free, less accurate. Best for a quick try."],
+    ]);
+  });
+
   it("every model in our list says whether it takes temperature", () => {
     for (const m of MODELS) expect(typeof m.temperature, m.id).toBe("boolean");
   });
