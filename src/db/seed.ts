@@ -13,7 +13,13 @@ export async function seed(db: Db) {
       .values(PROGRAMS)
       .onConflictDoUpdate({
         target: programs.slug,
-        set: { name: sql`excluded.name`, description: sql`excluded.description` },
+        set: {
+          name: sql`excluded.name`,
+          description: sql`excluded.description`,
+          audience: sql`excluded.audience`,
+          curriculum: sql`excluded.curriculum`,
+          format: sql`excluded.format`,
+        },
       });
 
     const programRows = await tx.select().from(programs);

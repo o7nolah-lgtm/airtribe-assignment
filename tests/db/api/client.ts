@@ -33,6 +33,9 @@ export function apiFor(db: Db, extractor: Extractor, over: Partial<ApiDeps> = {}
       routes.send(new Request(url(`/api/conversations/${id}/messages`), { method: "POST", headers: headers(o.key, o.model, o.headers), body: o.raw ?? JSON.stringify(body) }), ctx(id)),
     poll: (id: string, query = "", o: Opts = {}) =>
       routes.poll(new Request(url(`/api/conversations/${id}${query}`), { headers: headers(o.key ?? null, o.model, o.headers) }), ctx(id)),
+    list: (query = "") => routes.list(new Request(url(`/api/conversations${query}`))),
+    testKey: (o: Opts & { key: string | null }) =>
+      routes.testKey(new Request(url("/api/key/test"), { method: "POST", headers: headers(o.key, o.model, o.headers) })),
     decisions: (id: string) => routes.decisions(new Request(url(`/api/conversations/${id}/decisions`)), ctx(id)),
     leads: (query = "") => routes.leads(new Request(url(`/api/leads${query}`))),
     tickets: (query = "") => routes.tickets(new Request(url(`/api/tickets${query}`))),

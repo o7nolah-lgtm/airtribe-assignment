@@ -133,17 +133,17 @@ describe("row 1: extraction failed", () => {
 });
 
 describe("row 2: lead intent, fields missing", () => {
-  it("asks for the next two missing fields in order: name → program → email → experience → role", () => {
+  it("asks in groups, in order: program → role and experience → name and email", () => {
     const d = run(said({ intents: ["lead_interest"] }));
     expect(d.rules).toContain("2");
-    expect(action(d, "ASK_MISSING").fields).toEqual(["name", "program"]);
+    expect(action(d, "ASK_MISSING").fields).toEqual(["program"]);
     expect(d.conversation.activeFlow).toBe("lead");
-    expect(d.conversation.pendingQuestion).toEqual(askingFor(["name", "program"]));
+    expect(d.conversation.pendingQuestion).toEqual(askingFor(["program"]));
   });
 
   it("never asks again for a detail it already has", () => {
     const d = run(said({ intents: ["lead_interest"], accepted: { programId: DA.id } }), contact({ name: "Riya Sharma" }));
-    expect(action(d, "ASK_MISSING").fields).toEqual(["email", "experience"]);
+    expect(action(d, "ASK_MISSING").fields).toEqual(["jobRole", "experience"]);
   });
 
   it("saves the valid details from this turn on the contact", () => {
@@ -162,7 +162,7 @@ describe("row 2: lead intent, fields missing", () => {
 
   it("keeps going with details alone while in the lead flow", () => {
     const d = run(said({ accepted: { name: "Riya Sharma" } }), contact(), inLeadFlow(["name"]));
-    expect(action(d, "ASK_MISSING").fields).toEqual(["program", "email"]);
+    expect(action(d, "ASK_MISSING").fields).toEqual(["program"]);
   });
 });
 
@@ -640,27 +640,35 @@ describe("row 25: fees, dates, discounts", () => {
     const d = run(said({ intents: ["pricing"] }), contact({ name: "Riya Sharma" }), inLeadFlow(["program"]));
     expect(d.rules).toContain("25");
     expect(types(d)).toEqual(["ASK_MISSING", "DEFER_TO_TEAM"]);
-    expect(d.conversation.pendingQuestion).toEqual(askingFor(["program", "email"]));
+    // They skipped the program question for their own: asked another way.
+    expect(action(d, "ASK_MISSING").angle).toBe(true);
+    expect(d.conversation.pendingQuestion).toEqual({ ...askingFor(["program"]), skipped: 1 });
   });
 });
 
 describe("row 26: off-topic or a greeting", () => {
-  it.each([["off_topic"], ["greeting"]] as const)("%s with nothing else going on: steer", (intent) => {
-    const d = run(said({ intents: [intent] }));
+  it("off-topic with nothing else going on: steer", () => {
+    const d = run(said({ intents: ["off_topic"] }));
     expect(d.rules).toEqual(["26"]);
     expect(d.actions).toEqual([{ type: "STEER", reask: false }]);
   });
 
-  it("off-topic mid-lead: steer back and ask the same question again", () => {
+  it("a greeting with nothing else going on: greet (row 28)", () => {
+    const d = run(said({ intents: ["greeting"] }));
+    expect(d.rules).toEqual(["28"]);
+    expect(d.actions).toEqual([{ type: "GREET" }]);
+  });
+
+  it("off-topic mid-lead: steer back, keep the question, don't repeat it straight away", () => {
     const d = run(said({ intents: ["off_topic"] }), contact(), inLeadFlow(["name", "program"]));
     expect(d.rules).toEqual(["26a"]);
-    expect(d.actions).toEqual([{ type: "STEER", reask: true }]);
-    expect(d.conversation.pendingQuestion).toEqual(askingFor(["name", "program"]));
+    expect(d.actions).toEqual([{ type: "STEER", reask: false }]);
+    expect(d.conversation.pendingQuestion).toEqual({ ...askingFor(["name", "program"]), skipped: 1 });
     expect(d.conversation.activeFlow).toBe("lead");
   });
 
-  it("an empty turn outside any flow steers too", () => {
-    expect(types(run(said()))).toEqual(["STEER"]);
+  it("an empty turn outside any flow ('ok', 'thanks') is replied to in kind (row 28)", () => {
+    expect(types(run(said()))).toEqual(["GREET"]);
   });
 });
 
@@ -708,16 +716,17 @@ describe("changing topic clears the pending question", () => {
       contact({ enrollments: [{ programId: DA.id, cohort: "Cohort 12" }] }),
       conversation({ activeFlow: "ticket", pendingQuestion: vaguePending }),
     );
-    expect(types(d)).toEqual(["CREATE_TICKET", "PROGRAM_INFO", "ASK_MISSING"]);
+    // Row 35: a learner with a problem isn't sold to in that chat.
+    expect(types(d)).toEqual(["CREATE_TICKET", "PROGRAM_INFO"]);
     expect(action(d, "CREATE_TICKET")).toMatchObject({ category: "other", details: "it's not working", verified: true });
-    expect(d.conversation.pendingQuestion).toEqual(askingFor(["name", "email"]));
-    expect(d.conversation.activeFlow).toBe("lead");
+    expect(d.rules).toContain("35");
+    expect(d.conversation.pendingQuestion).toBeNull();
   });
 
   it("from a clarifying question to a program question, not enrolled: the vague issue is dropped", () => {
     const d = run(said({ intents: ["program_question"], accepted: { programId: PM.id } }), contact(), conversation({ activeFlow: "ticket", pendingQuestion: vaguePending }));
     expect(types(d)).toEqual(["PROGRAM_INFO", "ASK_MISSING"]);
-    expect(d.conversation.pendingQuestion).toEqual(askingFor(["name", "email"]));
+    expect(d.conversation.pendingQuestion).toEqual(askingFor(["jobRole", "experience"]));
   });
 
   it("from a lead question to a specific issue: ticket filed, lead question dropped", () => {
@@ -989,11 +998,13 @@ describe("row 26a: off-topic while we wait on a question", () => {
     expect(d.conversation.pendingQuestion).toEqual(nudge);
   });
 
-  it.each(waiting)("waiting on %s: steer back and ask exactly that again, changing nothing", (_what, question, c, flow) => {
+  it.each(waiting)("waiting on %s: steer back, keep the question, change nothing", (_what, question, c, flow) => {
     const d = run(said({ intents: ["off_topic"] }), c, conversation({ activeFlow: flow, pendingQuestion: question }));
     expect(d.rules).toEqual(["26a"]);
-    expect(d.actions).toEqual([{ type: "STEER", reask: true }]);
-    expect(d.conversation.pendingQuestion).toEqual(question);
+    // A lead question isn't repeated straight away; a ticket question is.
+    const lead = question.kind === "fields" || question.kind === "confirm";
+    expect(d.actions).toEqual([{ type: "STEER", reask: !lead }]);
+    expect(d.conversation.pendingQuestion).toEqual(lead ? { ...question, skipped: 1 } : question);
     expect(d.conversation.activeFlow).toBe(flow);
     expect(d.contact).toEqual({ set: {}, clear: [], interestedProgramId: null, optOut: false });
     expect(d.nudge).toBeNull();

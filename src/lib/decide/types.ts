@@ -15,6 +15,8 @@ export type Intent =
   | "opt_out" //          an explicit "stop" / "don't contact me"
   | "decline" //          a plain "no" (matters only as a reply to a nudge)
   | "later" //            "maybe later"
+  | "exploring" //        browsing, unsure which program, "is it worth it?" with no program named
+  | "emergency" //        someone's life, health or safety is at risk
   | "greeting"
   | "off_topic";
 
@@ -114,7 +116,8 @@ export type PersonDetails = { name?: string; email?: string; yearsExperience?: n
 export type Action =
   | { type: "FALLBACK_STAY" } //                                       row 1
   // Row 2. `explain`: fields refused once, asked again with the reason we need them (row 2a).
-  | { type: "ASK_MISSING"; fields: LeadField[]; rejected: RejectedDetail[]; explain: LeadField[] }
+  // `angle`: they skipped this same question last turn; ask it another way.
+  | { type: "ASK_MISSING"; fields: LeadField[]; rejected: RejectedDetail[]; explain: LeadField[]; angle: boolean }
   | { type: "STOP_ASKING"; fields: LeadField[] } //                    row 2a: refused twice, kept what we have
   | { type: "ASK_PROGRAM"; options: string[] } //                       row 3 (program ids)
   | { type: "CREATE_LEAD"; lead: CompleteLead; reactivateLeadId: string | null } // 4
@@ -146,7 +149,13 @@ export type Action =
   | { type: "ACK_LATER" } //                                            row 23
   | { type: "DEFER_TO_TEAM"; topic: "pricing" | "course" } //          rows 25, 25a
   | { type: "STEER"; reask: boolean } //  rows 26, 26a: reask = ask the pending question again
-  | { type: "TICKET_STATUS"; ticketIds: string[] }; //                  row 27
+  | { type: "TICKET_STATUS"; ticketIds: string[] } //                   row 27
+  | { type: "GREET" } //                                                row 28
+  | { type: "EMERGENCY" } //                                            row 29
+  | { type: "EXPLORE" } //               row 30: unsure, role unknown: ask about their work
+  | { type: "SUGGEST_PROGRAM"; programId: string } // row 31: unsure, role known: suggest one
+  | { type: "OFFER_CALL"; programId: string } //  row 32: ask before asking for contact details
+  | { type: "RESPECT_NO" }; //                     row 33: a "no" outside a nudge: stop asking
 
 export type ActionType = Action["type"];
 

@@ -1,1 +1,116 @@
 @import "tailwindcss";
+
+/* Satoshi, self-hosted from public/fonts/satoshi (downloaded from Fontshare by
+   scripts/fonts.ts; the files are not committed, see the licence note there). */
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/satoshi/Satoshi-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/satoshi/Satoshi-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/satoshi/Satoshi-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Design tokens (CLAUDE.md "UI and design"). Contrast on #000/#0D0D0D/#121212:
+   white 21/19.4/18.7, #CACACA 13/12/11.6, #999 7.4/6.9/6.6. Purple is a fill,
+   border or focus colour, never small text (4.1–4.3 on the panels). #333 is
+   for dividers only (1.5); input borders use #666 so they can be seen. */
+@theme {
+  --color-bg: #000;
+  --color-panel: #0d0d0d;
+  --color-panel-2: #121212;
+  --color-panel-3: #1a1a1a; /* the open chat in the list; white on it: 17.4 */
+  --color-line: #333;
+  --color-field: #666;
+  --color-purple: #7d55ff;
+  --color-lavender: #ede8fc;
+  --color-text: #fff;
+  --color-text-2: #cacaca;
+  --color-text-3: #999;
+  --color-ok: #4ade80;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+
+  /* The Noto faces carry a unicode-range for their own script only, so Latin
+     text never falls to them: Satoshi, then the system font. */
+  --font-sans: "Satoshi", var(--font-deva), var(--font-tamil), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-space-mono), ui-monospace, monospace;
+  --font-serif: var(--font-instrument-serif), Georgia, serif;
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 22px;
+  --text-md: 15px;
+  --text-md--line-height: 23px;
+
+  --radius-*: initial;
+  --radius-full: 9999px;
+  --shadow-*: initial;
+
+  --breakpoint-panel: 1100px;
+}
+
+/* Base styles sit in Tailwind's base layer, so a utility on an element (for
+   example focus-visible:outline-none on an input that shows its focus with a
+   purple border instead) can override them. Unlayered rules would win. */
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background: var(--color-bg);
+    color: var(--color-text);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* One focus style everywhere: a purple ring, keyboard only. */
+  :focus-visible {
+    outline: 2px solid var(--color-purple);
+    outline-offset: 2px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  ::selection {
+    background: var(--color-purple);
+    color: #fff;
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.7);
+  }
+}
+
+@keyframes typing-dot {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+.typing-dot {
+  animation: typing-dot 1.2s infinite ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot { animation: none; opacity: 0.8; }
+}

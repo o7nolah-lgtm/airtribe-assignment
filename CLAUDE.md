@@ -138,8 +138,24 @@ be swapped later.
   leads, tickets, contacts/admin, and the API key popup.
 - I pick the design references from Mobbin and put screenshots in `design/`.
   That folder is in `.gitignore`. Never commit or ship those images.
-- Use them for layout, spacing and hierarchy. Do not copy any brand, logo or
-  exact design. One main reference sets the style, the rest are for layout.
+- The look matches airtribe.live: that is the main style reference. The Mobbin
+  screenshots in `design/` are for layout only, not style.
+- Do not copy Airtribe's logo or images, or any brand from the screenshots.
+  The app's name is plain text.
+- Style rules:
+  - Black `#000` background, panels `#0D0D0D` and `#121212`, 1px `#333`
+    lines instead of shadows.
+  - Square corners. Only avatars and status dots are round.
+  - Purple `#7D55FF` for user messages, selected and focus. Lavender
+    `#EDE8FC` as a small accent.
+  - One main button per screen: white with black text and a lavender arrow
+    block. Other buttons are outlined.
+  - Fonts, self-hosted with licences checked: Satoshi for text, Space Mono for
+    ids, times and rule names, Instrument Serif for page titles only. Noto
+    Sans Devanagari and Noto Sans Tamil as fallbacks.
+  - Text is white, `#CACACA` or `#999`, nothing darker. Check contrast.
+  - Green, amber and red only for status, always with a word next to them.
+  - Dense and calm: it's a tool. No glows, gradients or big headings.
 - Do not start the UI until the rules and LLM layer are done and I have added
   the references. If `design/` is empty, ask me.
 - Before coding, tell me the colours, type sizes, spacing, components and the

@@ -3,7 +3,8 @@
 
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { botDecisions, contacts, conversations, decisionMessages, messages } from "@/db/schema";
+import { botDecisions, contacts, conversations, decisionMessages, enrollments, leads, messages, programs, tickets } from "@/db/schema";
+import type { ContactView } from "../ui/lead-progress";
 import { userMessage, type LlmErrorKind } from "../llm/errors";
 import { logLlm } from "../llm/log";
 import { redact } from "../llm/redact";
@@ -124,6 +125,7 @@ export async function pollConversation(req: Request, rawId: string, deps: ApiDep
     .where(eq(conversations.id, conversationId));
   return json({
     conversation: conv,
+    contact: await contactView(deps, conv!.contactId),
     processing: now.busy,
     pending: now.pending,
     backstop,
@@ -165,16 +167,92 @@ export async function listDecisions(_req: Request, rawId: string, deps: ApiDeps)
   const replies = ids.length
     ? await deps.db.select({ id: messages.id, decisionId: messages.decisionId }).from(messages).where(inArray(messages.decisionId, ids))
     : [];
+  const made = ids.length
+    ? await deps.db.select({ decisionId: tickets.decisionId, issueIndex: tickets.issueIndex, publicId: tickets.publicId }).from(tickets).where(inArray(tickets.decisionId, ids))
+    : [];
   return json({
     decisions: rows.map((d) => ({
       ...d,
       messages: links.filter((l) => l.decisionId === d.id).map((l) => ({ messageId: l.messageId, handled: l.handled })),
       replyMessageId: replies.find((r) => r.decisionId === d.id)?.id ?? null,
+      // Tickets this turn created, so the panel can name them.
+      tickets: made.filter((t) => t.decisionId === d.id).map((t) => ({ issueIndex: t.issueIndex, publicId: t.publicId })),
+    })),
+    // Every program, so the panel can name the ids in actions.
+    programs: await deps.db.select({ id: programs.id, name: programs.name }).from(programs).orderBy(asc(programs.name)),
+  });
+}
+
+// ─── Conversation list ────────────────────────────────────────────────────────
+
+const listSchema = z
+  .object({
+    limit: z.coerce.number("limit must be a number").int("limit must be a whole number").min(1, "limit must be 1 to 200").max(200, "limit must be 1 to 200").default(50),
+    // The chat open on screen: listed even before its first message.
+    include: uuidParam("include").optional(),
+  })
+  .strict();
+
+// Conversations that have at least one message, most recent first, with who
+// it is and the last message. Empty chats someone opened and left are hidden,
+// except the one in `include`.
+export async function listConversations(req: Request, deps: ApiDeps): Promise<Response> {
+  const { limit, include } = parse(listSchema, queryObject(req), "query");
+  const r = await deps.db.execute<{
+    id: string; origin: string; last_message_at: string; contact_id: string; name: string | null; phone: string;
+    last_body: string | null; last_role: "user" | "bot" | null; last_status: string | null;
+  }>(sql`
+    SELECT c.id, c.origin, c.last_message_at, k.id AS contact_id, k.name, k.phone,
+           m.body AS last_body, m.role AS last_role, m.status AS last_status
+    FROM conversations c
+    JOIN contacts k ON k.id = c.contact_id
+    LEFT JOIN LATERAL (SELECT body, role, status FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) m ON true
+    WHERE m.body IS NOT NULL OR c.id = ${include ?? null}::uuid
+    ORDER BY c.last_message_at DESC, c.id DESC
+    LIMIT ${limit}`);
+  return json({
+    conversations: r.rows.map((row) => ({
+      id: row.id,
+      origin: row.origin,
+      lastMessageAt: row.last_message_at,
+      contact: { id: row.contact_id, name: row.name, phone: row.phone },
+      lastMessage: row.last_body === null ? null : { body: row.last_body.slice(0, 140), role: row.last_role, failed: row.last_status === "failed" },
     })),
   });
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// Who this is, for the chat header and the lead checklist.
+async function contactView(deps: ApiDeps, contactId: string): Promise<ContactView> {
+  const [c] = await deps.db
+    .select({
+      id: contacts.id, name: contacts.name, phone: contacts.phone, email: contacts.email, yearsExperience: contacts.yearsExperience,
+      jobRole: contacts.jobRole, interestedProgramId: contacts.interestedProgramId, notInterestedAt: contacts.notInterestedAt,
+      programName: programs.name,
+    })
+    .from(contacts)
+    .leftJoin(programs, eq(programs.id, contacts.interestedProgramId))
+    .where(eq(contacts.id, contactId));
+  const enrolled = await deps.db
+    .select({ programId: enrollments.programId, programName: programs.name, cohort: enrollments.cohort })
+    .from(enrollments)
+    .innerJoin(programs, eq(programs.id, enrollments.programId))
+    .where(eq(enrollments.contactId, contactId))
+    .orderBy(asc(programs.name));
+  const theirLeads = await deps.db
+    .select({ programId: leads.programId, programName: programs.name, status: leads.status })
+    .from(leads)
+    .innerJoin(programs, eq(programs.id, leads.programId))
+    .where(eq(leads.contactId, contactId));
+  return {
+    id: c!.id, name: c!.name, phone: c!.phone, email: c!.email, yearsExperience: c!.yearsExperience, jobRole: c!.jobRole,
+    interestedProgram: c!.interestedProgramId ? { id: c!.interestedProgramId, name: c!.programName ?? "" } : null,
+    notInterested: c!.notInterestedAt !== null,
+    enrollments: enrolled,
+    leads: theirLeads,
+  };
+}
 
 async function mustExist(deps: ApiDeps, conversationId: string) {
   const [c] = await deps.db.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId));

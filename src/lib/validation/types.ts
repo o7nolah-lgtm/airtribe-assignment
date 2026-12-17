@@ -42,8 +42,12 @@ export type PendingIssue = {
 
 // What the bot last asked (conversations.pending_question).
 export type PendingQuestion =
-  | { kind: "fields"; fields: LeadField[] }
-  | { kind: "confirm"; field: LeadField; value: string | number }
+  // `skipped`: how many replies in a row didn't answer it (off-topic, or
+  // on-topic without the details). Used to vary, not repeat, the question.
+  | { kind: "fields"; fields: LeadField[]; skipped?: number }
+  | { kind: "confirm"; field: LeadField; value: string | number; skipped?: number }
+  // We asked whether they'd like the team to call them about this program.
+  | { kind: "offer"; programId: string }
   | { kind: "clarify"; issue: PendingIssue }
   // A nudge we sent (step 11): its text is the "question" a reply answers.
   | { kind: "nudge"; text: string }

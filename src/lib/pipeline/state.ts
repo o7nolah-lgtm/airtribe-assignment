@@ -33,7 +33,7 @@ export async function loadState(q: Q, conversationId: string): Promise<TurnState
   const nudge = nudgeRows[0];
 
   return {
-    programs: programRows.map((p) => ({ id: p.id, slug: p.slug, name: p.name, active: p.active, description: p.description })),
+    programs: programRows.map((p) => ({ id: p.id, slug: p.slug, name: p.name, active: p.active, description: p.description, audience: p.audience, curriculum: p.curriculum, format: p.format })),
     conversation: {
       id: conv.id,
       activeFlow: conv.activeFlow,

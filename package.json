@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "tsx scripts/fonts.ts",
     "dev": "next dev",
+    "prebuild": "tsx scripts/fonts.ts",
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
@@ -16,7 +18,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
-    "db:reset": "docker compose down -v && docker compose up -d --wait db && npm run db:migrate && npm run db:seed"
+    "db:reset": "docker compose down -v && docker compose up -d --wait db && npm run db:migrate && npm run db:seed",
+    "fonts": "tsx scripts/fonts.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

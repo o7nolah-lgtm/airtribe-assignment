@@ -4,6 +4,7 @@
 import { getDb, type Db } from "@/db/client";
 import { OpenRouterExtractor, type Extractor } from "../llm/extractor";
 import { writeReply } from "../llm/reply";
+import type { FetchLike } from "../llm/openrouter";
 import type { PipelineDeps } from "../pipeline/pipeline";
 
 export type ApiDeps = {
@@ -12,6 +13,8 @@ export type ApiDeps = {
   writeReply: typeof writeReply;
   leaseSeconds?: number;
   hooks?: PipelineDeps["hooks"];
+  // Only the key check uses it; tests pass a fake OpenRouter.
+  fetch?: FetchLike;
 };
 
 export const productionDeps = (): ApiDeps => ({

@@ -12,12 +12,13 @@
 // Nemotron free: 490–1,000 hidden tokens (it hit the cap); minimal doesn't
 // stop it, none does (0, ~2.8 s). Haiku doesn't reason unless asked.
 // GLM 5.3 free was the free option until its shared pool kept returning 429.
+// `short`: the name in the top bar on a phone.
 // `note`: shown under the name in the popup. The free model got 85% of eval
 // turns right (Haiku 97%) and saves some wrong values code can't catch.
 export const MODELS = [
-  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", tier: "default", temperature: false, reasoning: null, note: null },
-  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", tier: "backup", temperature: false, reasoning: "minimal", note: null },
-  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5", tier: "free", temperature: true, reasoning: "none", note: "Free, less accurate. Best for a quick try." },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", short: "Haiku 5.5", tier: "default", temperature: false, reasoning: null, note: null },
+  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", short: "Luna", tier: "backup", temperature: false, reasoning: "minimal", note: null },
+  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5", short: "Nemotron", tier: "free", temperature: true, reasoning: "none", note: "Free, less accurate. Best for a quick try." },
 ] as const;
 
 const entry = (model: string) => MODELS.find((m) => m.id === model);
@@ -42,5 +43,5 @@ export const CALLS = {
   keyCheck: { timeoutMs: 10_000, maxTokens: 20 },
 } as const;
 
-export const PROMPT_VERSIONS = { extraction: "extract-v2", reply: "reply-v3" } as const;
+export const PROMPT_VERSIONS = { extraction: "extract-v3", reply: "reply-v4" } as const;
 

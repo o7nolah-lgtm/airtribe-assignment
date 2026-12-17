@@ -8,6 +8,7 @@
 
 import { validateEmail, validateExperience, validateJobRole, validateName, validatePhone } from "../validation/fields";
 import type { LeadField, PendingIssue, PendingQuestion, ProgramRef } from "../validation/types";
+import { suggestProgram } from "./suggest";
 import type {
   Action,
   CompleteLead,
@@ -32,35 +33,81 @@ export function decide(input: DecideInput): Decision {
   if (!input.understanding.ok) return stayPut(input);
 
   // 26b. "Off-topic" that names one of our programs is a program question.
-  const { said, reread } = programMeansInterest(input.understanding);
+  const reading = programMeansInterest(input.understanding);
+  // 31a. Engaging with the program we suggested means that program.
+  const { said, taken } = takeSuggestion(dropNoisyConfirmations(reading.said, input), input);
   const turn = startTurn(input, said);
-  if (reread) turn.rules.push("26b");
+  if (reading.reread) turn.rules.push("26b");
+  if (taken) turn.rules.push("31a");
 
   // 2. Opt-out, and replies to a nudge. An opt-out doesn't stop the rest.
   handleOptOutAndNudge(turn);
 
-  // 26a. Off-topic while we wait on a question: steer back, ask it again,
-  // change nothing. (A clarifying question is the exception: the vague issue
-  // is filed below, because we only ever ask one.)
+  // 33. A plain "no" outside a nudge: respect it. Stop asking, keep what
+  // they shared, and don't mark them as not interested for good.
+  if (turn.actions.length === 0 && respectNo(turn)) {
+    add(turn, "33", { type: "RESPECT_NO" });
+    return finish(turn);
+  }
+
+  // 29. Someone mentions an emergency: care first. Nothing is asked this
+  // turn; a question we were waiting on stays for later.
+  const emergency = said.intents.includes("emergency");
+  if (emergency) add(turn, "29", { type: "EMERGENCY" });
+
+  // 26a. Off-topic while we wait on a question: steer back and change
+  // nothing. The first time, don't repeat the question (the reply brings the
+  // talk back its own way); the next time, ask it again. (A clarifying
+  // question is the exception: the vague issue is filed below, because we
+  // only ever ask one.)
   const waiting = input.conversation.pendingQuestion;
   if (turn.actions.length === 0 && waiting && waiting.kind !== "clarify" && offTopicOnly(said)) {
-    add(turn, "26a", { type: "STEER", reask: true });
-    turn.question = waiting;
+    // Ticket questions and nudges are asked again straight away; an offer
+    // of a call isn't pressed.
+    const reask = waiting.kind === "fields" || waiting.kind === "confirm" ? skippedBefore(waiting) >= 1 : waiting.kind !== "offer";
+    add(turn, "26a", { type: "STEER", reask });
+    turn.question = skippedOnce(waiting);
     return finish(turn);
   }
 
   // 3. Ticket actions and lead actions. One message can need both.
   handleTickets(turn);
-  if (turn.leadFlowActive) handleLead(turn); // 4. "already enrolled" beats a new lead, inside
+  if (emergency) {
+    if (waiting && waiting.kind !== "clarify" && turn.question === null) turn.question = skippedOnce(waiting);
+  } else if (turn.leadFlowActive) {
+    handleLead(turn); // 4. "already enrolled" beats a new lead, inside
+  }
 
   // 5. Fees, dates, discounts, and a learner's own course: the team answers.
   if (said.intents.includes("pricing")) add(turn, "25", { type: "DEFER_TO_TEAM", topic: "pricing" });
   if (said.intents.includes("course_question")) handleCourseQuestion(turn);
 
-  // 6. Off-topic, or nothing else to do: steer back.
-  if (said.intents.includes("off_topic") || turn.actions.length === 0) add(turn, "26", { type: "STEER", reask: false });
+  // 6. Nothing to do and nothing off-topic (a hello, "ok", "thanks", "bye"):
+  // reply in kind. Off-topic: steer back. An emergency reply already says
+  // what we can help with.
+  const inKind = turn.actions.length === 0 && !said.intents.includes("off_topic");
+  if (inKind) add(turn, "28", { type: "GREET" });
+  else if (!emergency && (said.intents.includes("off_topic") || turn.actions.length === 0)) add(turn, "26", { type: "STEER", reask: false });
 
   return finish(turn);
+}
+
+const skippedBefore = (q: PendingQuestion) => (q.kind === "fields" || q.kind === "confirm" ? (q.skipped ?? 0) : 0);
+// The same question, marked as skipped once more (only fields and confirm
+// questions carry the count).
+const skippedOnce = (q: PendingQuestion): PendingQuestion =>
+  q.kind === "fields" || q.kind === "confirm" ? { ...q, skipped: skippedBefore(q) + 1 } : q;
+
+// Row 33: a "no" with nothing else in it, and no nudge it could answer.
+function respectNo(turn: Turn): boolean {
+  const { said, input } = turn;
+  return (
+    said.intents.includes("decline") &&
+    input.contact.pendingNudge === null &&
+    !said.intents.some((i) => (LEAD_INTENTS as readonly string[]).includes(i) || i === "exploring") &&
+    said.issues.length === 0 &&
+    Object.keys(said.details.accepted).length === 0
+  );
 }
 
 // Off-topic, perhaps with a greeting, and nothing else: no details, no issue,
@@ -86,6 +133,42 @@ function programMeansInterest(said: Said): { said: Said; reread: boolean } {
   if (!said.intents.includes("off_topic") || !said.details.accepted.programId || said.issues.length > 0) return { said, reread: false };
   const intents = [...said.intents.filter((i) => i !== "off_topic"), "program_question" as const];
   return { said: { ...said, intents: [...new Set(intents)] }, reread: true };
+}
+
+// A "yes" the model read as confirming a detail we never asked to confirm
+// ("ok" to our offer of a call) is rejected in step 2 as bad_confirmation.
+// If we already have that detail, the rejection is noise: it mustn't make us
+// ask for it again. (It stays in the decision log.)
+function dropNoisyConfirmations(said: Said, input: DecideInput): Said {
+  const c = input.contact;
+  const have: Record<LeadField, boolean> = {
+    name: c.name !== null,
+    email: c.email !== null,
+    experience: c.yearsExperience !== null,
+    jobRole: c.jobRole !== null,
+    program: c.interestedProgramId !== null || turnHasProgram(input),
+  };
+  const rejected = said.details.rejected.filter((r) => !(r.reason === "bad_confirmation" && have[r.field]));
+  return rejected.length === said.details.rejected.length ? said : { ...said, details: { ...said.details, rejected } };
+}
+
+const turnHasProgram = (input: DecideInput) => {
+  const q = input.conversation.pendingQuestion;
+  return q?.kind === "offer";
+};
+
+// Row 31a: we suggested a program ("Product Management could fit, want to
+// hear more?") and they engage ("sure, tell me", "what would I learn?")
+// without naming another or saying no. That's the program. Code reads the
+// pending question and the intents, never the raw text.
+function takeSuggestion(said: Said, input: DecideInput): { said: Said; taken: boolean } {
+  const q = input.conversation.pendingQuestion;
+  if (q?.kind !== "confirm" || q.field !== "program" || said.details.accepted.programId) return { said, taken: false };
+  const engaged = said.intents.some((i) => i === "lead_interest" || i === "program_question" || i === "exploring");
+  if (!engaged || said.intents.includes("decline") || said.issues.length > 0) return { said, taken: false };
+  const program = input.programs.find((p) => p.active && p.name === q.value);
+  if (!program) return { said, taken: false };
+  return { said: { ...said, details: { ...said.details, accepted: { ...said.details.accepted, programId: program.id } } }, taken: true };
 }
 
 // ═══ The turn being decided ═══════════════════════════════════════════════════
@@ -120,7 +203,7 @@ function startTurn(input: DecideInput, said: Said): Turn {
   const givesPersonDetails = Object.keys(personDetails(said.details.accepted)).length > 0;
 
   const leadSignal =
-    said.intents.some((i) => (LEAD_INTENTS as readonly string[]).includes(i)) ||
+    said.intents.some((i) => (LEAD_INTENTS as readonly string[]).includes(i) || i === "exploring") ||
     said.programChange !== null ||
     said.wrongFields.length > 0 ||
     said.refusedFields.length > 0 ||
@@ -396,6 +479,14 @@ function handleLead(turn: Turn) {
 
   if (!programId) {
     if (said.intents.includes("program_question")) return askProgram(turn); // "what courses do you have?"
+    // Rows 30, 31: no program yet. If we know their work, suggest the one
+    // that fits; if they're unsure and we don't, ask about their work.
+    const suggestion = noSelling(turn) || fieldsToAskAgain(turn).length > 0 ? null : suggestProgram(known(turn).jobRole, input.programs);
+    if (suggestion) return suggest(turn, suggestion);
+    if (said.intents.includes("exploring") && !noSelling(turn)) {
+      add(turn, "30", { type: "EXPLORE" });
+      return setQuestion(turn, { kind: "fields", fields: ["jobRole"] });
+    }
     return askMissing(turn, null);
   }
 
@@ -410,8 +501,9 @@ function handleLead(turn: Turn) {
     return add(turn, "7", { type: "ALREADY_ENROLLED", programId });
   }
 
-  // Row 9: "tell me about X", then carry on with the lead.
-  if (said.intents.includes("program_question")) add(turn, "9", { type: "PROGRAM_INFO", programId });
+  // Row 9: "tell me about X" (or "is it worth it?" about the program we're
+  // discussing), then carry on with the lead.
+  if (said.intents.includes("program_question") || said.intents.includes("exploring")) add(turn, "9", { type: "PROGRAM_INFO", programId });
   if (input.contact.enrollments.length > 0) add(turn, "8"); // enrolled learner, another program
 
   const existing = turn.activeLeads.find((l) => l.programId === programId);
@@ -478,17 +570,71 @@ function askProgram(turn: Turn, candidateSlugs?: string[]) {
   setQuestion(turn, { kind: "fields", fields: ["program"] });
 }
 
+// Row 31: suggest one program, and ask if it sounds right. A "yes" confirms it.
+// The same suggestion, not taken up: once more (another way), then let it go.
+function suggest(turn: Turn, programId: string) {
+  const name = turn.input.programs.find((p) => p.id === programId)!.name;
+  const before = turn.input.conversation.pendingQuestion;
+  const again = before?.kind === "confirm" && before.field === "program" && before.value === name;
+  if (again && skippedBefore(before) >= 1) return add(turn, "34");
+  add(turn, "31", { type: "SUGGEST_PROGRAM", programId });
+  setQuestion(turn, again ? skippedOnce(before) : { kind: "confirm", field: "program", value: name });
+}
+
+// Row 35: a learner in a support chat isn't sold to. Lead questions only if
+// they clearly ask to join.
+function noSelling(turn: Turn): boolean {
+  const support =
+    turn.ticketSignal ||
+    turn.ticketsHere.length > 0 ||
+    turn.question?.kind === "clarify" ||
+    turn.question?.kind === "which_ticket" ||
+    turn.actions.some((a) => a.type === "CREATE_TICKET" || a.type === "UPDATE_TICKET");
+  return support && !turn.said.intents.includes("lead_interest");
+}
+
+// Row 32: interest shown, so contact details may be asked for: they said
+// they want to join (or said yes to our offer), we already asked for them,
+// or there's a lead we're discussing.
+function interestShown(turn: Turn): boolean {
+  const q = turn.input.conversation.pendingQuestion;
+  const accepted = turn.said.details.accepted;
+  return (
+    turn.said.intents.includes("lead_interest") ||
+    accepted.name !== undefined || //  giving contact details is interest
+    accepted.email !== undefined ||
+    (q?.kind === "fields" && q.fields.some((f) => CONTACT_FIELDS.includes(f))) ||
+    turn.focusLead !== null
+  );
+}
+
 // Row 2: ask for one or two missing details. A detail that was just rejected,
 // cleared or refused once is asked again first, on its own; otherwise the
-// next two in order. A detail refused twice is never asked for again (2a).
+// next group in order: program, then role and experience, then name and
+// email. A detail refused twice is never asked for again (2a).
 function askMissing(turn: Turn, programId: string | null) {
   const missing = missingFields(known(turn), programId, turn.input.programs);
   const refusedTwice = missing.filter((f) => (turn.refusals[f] ?? 0) >= 2);
   const askable = missing.filter((f) => !refusedTwice.includes(f));
 
+  if (noSelling(turn)) {
+    if (askable.length > 0) add(turn, "35");
+    return;
+  }
+
   const reAsk = fieldsToAskAgain(turn).filter((f) => !refusedTwice.includes(f));
+  const next = ASK_GROUPS.map((g) => g.filter((f) => askable.includes(f))).find((g) => g.length > 0) ?? [];
   if (reAsk.length > 0) ask(turn, reAsk);
-  else if (askable.length > 0) ask(turn, askable.slice(0, 2));
+  else if (next.length > 0 && next.every((f) => CONTACT_FIELDS.includes(f)) && !interestShown(turn)) {
+    // Row 32: everything but contact details. Ask if they'd like a call
+    // first, once: an offer they skip isn't made again straight away (34).
+    const before = turn.input.conversation.pendingQuestion;
+    if (programId && before?.kind === "offer" && before.programId === programId) add(turn, "34");
+    else if (programId) {
+      add(turn, "32", { type: "OFFER_CALL", programId });
+      setQuestion(turn, { kind: "offer", programId });
+    }
+  } else if (next.length > 0) ask(turn, next);
 
   // Nothing left to ask but what they refused: keep what we have, stop asking.
   const refusedNow = refusedTwice.filter((f) => turn.said.refusedFields.includes(f));
@@ -500,8 +646,16 @@ function askMissing(turn: Turn, programId: string | null) {
 function ask(turn: Turn, fields: LeadField[]) {
   const rejected = turn.said.details.rejected.filter((r) => fields.includes(r.field));
   const explain = fields.filter((f) => turn.refusals[f] === 1 && turn.said.refusedFields.includes(f));
-  add(turn, "2", { type: "ASK_MISSING", fields, rejected, explain });
-  setQuestion(turn, { kind: "fields", fields });
+  // Row 34: the same question as last time, and they gave none of it (no
+  // rejected value, no refusal): they skipped it. Ask it another way.
+  const before = turn.input.conversation.pendingQuestion;
+  const same = before?.kind === "fields" && before.fields.length === fields.length && fields.every((f) => before.fields.includes(f));
+  const angle = same && rejected.length === 0 && explain.length === 0;
+  // Skipped twice: stop asking. The flow ends; they can pick it up any time.
+  if (angle && skippedBefore(before) >= 1) return add(turn, "34", { type: "STOP_ASKING", fields });
+  add(turn, "2", { type: "ASK_MISSING", fields, rejected, explain, angle });
+  if (angle) turn.rules.push("34");
+  setQuestion(turn, angle && before ? skippedOnce(before) : { kind: "fields", fields });
 }
 
 // A ticket question (clarify, which ticket) goes first: one question per reply.
@@ -516,7 +670,11 @@ function fieldsToAskAgain(turn: Turn): LeadField[] {
 
 // ═══ Lead details: what we know, what's missing, what's complete ══════════════
 
-const ORDER: LeadField[] = ["name", "program", "email", "experience", "jobRole"];
+// The order details are asked in: what they want, then about them, then how
+// to reach them (contact details last, once they've shown interest).
+const ORDER: LeadField[] = ["program", "jobRole", "experience", "name", "email"];
+const ASK_GROUPS: LeadField[][] = [["program"], ["jobRole", "experience"], ["name", "email"]];
+const CONTACT_FIELDS: LeadField[] = ["name", "email"];
 
 type Known = PersonDetails;
 
@@ -609,7 +767,7 @@ function finish(turn: Turn): Decision {
   const activeFlow =
     question === null || question.kind === "nudge"
       ? "none"
-      : question.kind === "fields" || question.kind === "confirm"
+      : question.kind === "fields" || question.kind === "confirm" || question.kind === "offer"
         ? "lead"
         : "ticket";
 

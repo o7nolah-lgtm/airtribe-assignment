@@ -8,7 +8,7 @@ import { enrolledIn, formatReplies, formatReplyReport, formatTurnTimes, neededRa
 import { turnInputs } from "./turns";
 
 const log = (over: Partial<ReplyLog> = {}): ReplyLog => ({
-  model: "m", servedModel: "m", promptVersion: "reply-v2", latencyMs: 5, tokensIn: 1, tokensOut: 1, cost: 0.0001, raw: null, fallback: null, ...over,
+  model: "m", servedModel: "m", promptVersion: "reply-v2", latencyMs: 5, tokensIn: 1, tokensOut: 1, cost: 0.0001, raw: null, retry: null, fallback: null, ...over,
 });
 const base = (lang: ReplyRecord["lang"] = "Tamil") => ({ model: "m", caseId: "c", turn: 0, lang, holdout: false, user: "u", language: lang });
 const failed = { ok: false as const, error: "timeout" };

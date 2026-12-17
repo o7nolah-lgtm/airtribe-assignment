@@ -3,7 +3,7 @@
 Approved plan. `CLAUDE.md` holds the working rules and `ASSIGNMENT.md` the
 brief; this file holds the design decisions and build order.
 
-## Status (2026-12-17)
+## Status (2026-12-18)
 
 - **Done and pushed:** steps 0–5, plus the reply guardrails and backend
   model choice (`f50d540`).
@@ -26,9 +26,21 @@ brief; this file holds the design decisions and build order.
   (`effort: none`; minimal didn't stop it): GLM 5.3 free stopped after 6
   turns on shared-pool 429s. Nemotron ran all 67 turns, 85% right (Haiku 97%,
   Luna 91%), full turn p50 2.9 s.
+- **Step 7 (design):** layout approved. Style follows airtribe.live (CLAUDE.md
+  "UI and design"); layouts came from Mobbin references (chat A, list A, key
+  popup A with B's error strip, mobile B), with the review changes listed
+  under step 8.
+- **Step 8 (built, not reviewed or committed yet):** chat screen, decision
+  panel, key popup. Details in §7.
 - **Open:**
   - "Which course is better for me?" (no program named) is read as
     off-topic. Only the extraction prompt can fix it.
+  - Satoshi licence not checked yet: the system font stands in.
+  - No committed UI smoke test yet: Playwright would be a new dependency
+    (needs your OK). Step 8 was checked by a throwaway headless-Chrome script.
+  - Input borders use `#666`; not confirmed.
+  - shadcn/ui is in the stack but not used: native `<dialog>` for the popup
+    and drawer, no new dependencies. Keep or switch?
 
 ## 1. Database schema
 
@@ -359,7 +371,7 @@ push.
 | 5 | **Eval script**: 67 messages (English 18, Hinglish 25, Hindi 8, Tamil 9, Marathi 7), 10 of them a holdout never used for tuning; includes off-topic and rude messages and real-interest questions ("is PM good for a fresher?"). **Run** (see Status). Reply scores (step 6, not reviewed): every understood turn also runs `decide()`, the draft and the reply writer; reported separately from extraction, per language: how often a reply fails a check and falls back to the template, and for each failure the reason and its length against the draft. Every reply is saved for reading (`replies.md`). Worst case for a full run with replies: $0.35 of the $1 budget (`npm run eval` prints it; `--run` is needed to call anything). Paced: Luna (new-account limit 20 a minute) and free models run one call at a time, ≤ 17 a minute, 429s retried after 15, 30 and 60 s. The report also gives the full-turn time (extraction + reply) per model. Worst cases now count UTF-8 bytes as tokens, a true bound for Tamil and Devanagari | Intent and extraction accuracy, reply fallback rate per language, full-turn time. The verifier was measured too and dropped (§3a) |
 | 6 | Message pipeline (§4) | Integration tests with a fake classifier that adds delays. **R1 stress test is written first and shown failing against the old single-statement release** (polling disabled), then fixed. Also: crash after commit still leaves a reply; an expired lease can't commit; one lead from two conversations; failed then new message processed in order; double-send; a failed decision never handles a message (test, no DB rule). The two nudge cases moved to step 11. **Not reviewed yet:** API routes (open a chat by phone, send, poll, list leads and tickets, decisions for a conversation); polling backstop, tested with a worker that died halfway; the key comes in a header and never reaches the DB, logs or errors; bad input gets a clear 4xx error, never a crash |
 | 7 | **Stop:** design proposal from `design/` | You review |
-| 8 | Chat screen, decision panel, BYOK popup, no-key state | Playwright smoke test, **stop for review** |
+| 8 | Chat screen, decision panel, BYOK popup, no-key state (§7) | Unit tests for the panel sentence, rule names, lead checklist and seed text; DB tests for the new endpoints; screenshots from a headless-Chrome run. Playwright smoke test **pending your OK** (new dependency). **Stop for review** |
 | 9 | **Deploy** to Vercel and Neon (with your accounts) | All flows on the live link |
 | 10 | Leads, tickets, contacts/admin screens | Playwright smoke test |
 | 11 | Nudges: `canNudge()`, send, reply handling | Unit and integration tests, including (moved from step 6) a reply to a nudge from another chat closes it as `other`, and parallel nudges create one |
@@ -372,3 +384,34 @@ libphonenumber-js, tailwindcss, shadcn/ui (and its Radix packages), vitest,
 tsx, eslint with eslint-config-next, Playwright (pre-installed).
 
 `ASSIGNMENT.md` stays local (gitignored). Only `CLAUDE.md` is committed.
+
+## 7. Chat screen (step 8)
+
+- **Layout:** top bar (name, model, key status), chat list, chat, decision
+  panel. Below 1100px the panel is a drawer (`Decision` button); below 768px
+  the list and the chat are separate screens. The open chat is in the URL
+  (`?c=<id>`).
+- **Decision panel**, top to bottom: one plain sentence built by code from the
+  logged decision (`src/lib/ui/summary.ts`), the lead checklist ("Lead: 2 of
+  6 details", the contact as it is now), then intent, actions, rules as
+  number and name (`src/lib/decide/rule-names.ts`), outcome, accepted,
+  unverified (repeated back), rejected with the reason in words, the call
+  (model, prompts, latency, tokens, fallbacks, error), failed tries, raw
+  output. Clicking a message selects it; the latest is selected by default.
+- **Chat:** a sent message shows at once, then a typing indicator while the
+  turn runs (polls every 1.2 s while busy). A failed message says why, with
+  Retry (same client message id, so no duplicate), "Retry with the free
+  model" where it helps, or "Check key". Under a bot reply: only the time.
+  Header: Visitor, or Enrolled · program · cohort, plus Not interested.
+- **Key popup:** key (masked), the three models with the free one's note,
+  Test & save → `POST /api/key/test` (GET /key, then one tiny structured
+  call). Kept in `sessionStorage` only.
+- **States:** no key (message box replaced, chats still open), empty chat,
+  loading, error, reconnecting.
+- **Keyboard:** Enter sends, Shift+Enter adds a line, Enter during IME
+  composition doesn't send; purple focus ring; Esc closes the popup and drawer.
+- **New API:** `GET /api/conversations` (list), the contact in the poll
+  response, ticket ids and program names in the decisions response,
+  `POST /api/key/test`.
+- **Fonts:** Space Mono, Instrument Serif, Noto Sans Devanagari and Tamil via
+  `next/font` (served from our domain, OFL). Satoshi waits for its licence.

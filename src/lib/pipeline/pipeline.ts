@@ -295,6 +295,7 @@ async function commitTurn(
 
     const leadRows = await tx.select({ id: leads.id, programId: leads.programId }).from(leads).where(eq(leads.contactId, conv!.contactId));
     const ticketRows = await tx.select({ id: tickets.id, publicId: tickets.publicId, summary: tickets.summary }).from(tickets).where(eq(tickets.contactId, conv!.contactId));
+    const c = state.contact;
     const replyInput: ReplyInput = {
       decision,
       programs: state.programs,
@@ -302,6 +303,13 @@ async function commitTurn(
       tickets: ticketRows,
       createdTicketIds: applied.createdTicketIds,
       previousQuestion: state.conversation.pendingQuestion,
+      recent: await recentChat(tx, t.conversationId, t.ids[0]!),
+      about: {
+        jobRole: decision.contact.set.jobRole ?? c.jobRole,
+        yearsExperience: decision.contact.set.yearsExperience ?? c.yearsExperience,
+        programId: decision.contact.interestedProgramId ?? c.interestedProgramId,
+        enrolledIn: c.enrollments.map((e) => e.programId),
+      },
     };
     const [reply] = await tx
       .insert(messages)

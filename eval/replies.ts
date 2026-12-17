@@ -15,7 +15,13 @@ import { decide } from "../src/lib/decide/decide";
 import type { ContactState, ConversationState, Understanding } from "../src/lib/decide/types";
 import { PROGRAMS as SEED_PROGRAMS } from "../src/db/seed-data";
 import type { ExtractionInput } from "../src/lib/llm/extraction-prompt";
-import { LENGTH_SLACK, MAX_LENGTH_RATIO, type ReplyLog } from "../src/lib/llm/reply";
+import type { ReplyLog } from "../src/lib/llm/reply";
+
+// reply-v4 writes replies from a brief, not by rewording the draft, so there
+// is no "not much longer than the draft" check any more. The ratio columns
+// stay as a reference: how long replies run against the template.
+const MAX_LENGTH_RATIO = 1.6;
+const LENGTH_SLACK = 40;
 import { draftReply, fillSlots, type ProgramInfo, type ReplyInput } from "../src/lib/llm/templates";
 import { EVAL_PROGRAMS, type EvalCase, type Lang } from "./cases";
 
@@ -67,6 +73,8 @@ export function replyInputFor(c: EvalCase, input: ExtractionInput, understanding
     tickets: (c.tickets ?? []).map((t) => ({ id: t.id, publicId: t.publicId, summary: t.summary })),
     createdTicketIds: created.map((_, i) => `TKT-${9001 + i}`),
     previousQuestion: q,
+    recent: input.recentChat,
+    about: { jobRole: input.known.jobRole, yearsExperience: input.known.yearsExperience, programId: input.known.programId, enrolledIn: enrolled ? [enrolled] : [] },
   };
 }
 
@@ -200,7 +208,7 @@ export function formatReplyReport(records: ReplyRecord[]): string {
   out.push(
     "## Replies (scored apart from extraction)",
     "",
-    `Every turn's extraction goes through decide(), the draft and the reply writer. "Check" means the writer answered but the reply failed a check, so the template was sent. "Call" means the call itself failed. Length check: reply ≤ draft × ${MAX_LENGTH_RATIO} + ${LENGTH_SLACK} characters. "Needed" is the smallest ratio that would let every reply in that row pass the length check (other checks aside).`,
+    `Every turn's extraction goes through decide(), the draft and the reply writer. "Check" means the writer answered but the reply failed a check, so the template was sent. "Call" means the call itself failed. Length columns are for reference only (no longer a check): reply vs template, with the old limit of draft × ${MAX_LENGTH_RATIO} + ${LENGTH_SLACK} characters. "Needed" is the smallest ratio that would let every reply in that row fit under it.`,
     "",
   );
   for (const [model, byLang] of summary) {

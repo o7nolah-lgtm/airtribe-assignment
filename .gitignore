@@ -49,3 +49,7 @@ next-env.d.ts
 
 # eval output: real model answers, kept local
 /eval/results/
+
+# Satoshi: its licence (ITF FFL) forbids redistributing the font files, so
+# each setup downloads its own copy from Fontshare (npm run fonts).
+/public/fonts/satoshi/

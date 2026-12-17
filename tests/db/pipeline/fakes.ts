@@ -44,5 +44,5 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // The reply writer, without a model: the template, as if the call fell back.
 export const fakeWriteReply: typeof writeReply = async (req) => ({
   text: templateReply(req.input),
-  log: { model: req.model, servedModel: null, promptVersion: "fake", latencyMs: 0, tokensIn: null, tokensOut: null, cost: null, raw: null, fallback: "fake reply writer" },
+  log: { model: req.model, servedModel: null, promptVersion: "fake", latencyMs: 0, tokensIn: null, tokensOut: null, cost: null, raw: null, retry: null, fallback: "fake reply writer" },
 });

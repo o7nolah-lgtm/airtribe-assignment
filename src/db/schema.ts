@@ -84,6 +84,12 @@ export const programs = pgTable("programs", {
   name: text("name").notNull(),
   // Short, generic text the bot may quote. No fees, dates or policies.
   description: text("description").notNull(),
+  // What the bot may say about the program, from Airtribe's public site:
+  // who it's for, what you learn, how it runs. Never fees, dates or job
+  // promises. Null where the site has nothing for this program.
+  audience: text("audience"),
+  curriculum: text("curriculum"),
+  format: text("format"),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
