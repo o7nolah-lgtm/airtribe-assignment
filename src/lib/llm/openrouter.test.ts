@@ -91,7 +91,24 @@ describe("callStructured: the request", () => {
     walk(jsonSchemaFor(extractionSchema), "$");
     expect(problems).toEqual([]);
   });
-});
+
+  // Anthropic refuses a structured-output schema with more than 16
+  // parameters that are nullable or a union (400 "Schemas contains too many
+  // parameters with union types"), on every provider. At 18 every Haiku 5.5
+  // extraction failed.
+  it("the extraction schema has at most 16 nullable or union-typed parameters (Anthropic's limit)", () => {
+    const unions: string[] = [];
+    const walk = (node: unknown, path: string) => {
+      if (typeof node !== "object" || node === null) return;
+      const o = node as Record<string, unknown>;
+      if (Array.isArray(o.type) || o.anyOf || o.oneOf) unions.push(path);
+      for (const [k, v] of Object.entries((o.properties as object) ?? {})) walk(v, `${path}.${k}`);
+      if (o.items) walk(o.items, `${path}[]`);
+      for (const v of [...((o.anyOf as unknown[]) ?? []), ...((o.oneOf as unknown[]) ?? [])]) walk(v, path);
+    };
+    walk(jsonSchemaFor(extractionSchema), "$");
+    expect(unions.length, unions.join("\n")).toBeLessThanOrEqual(16);
+  });});
 
 describe("callStructured: the answer", () => {
   it("returns the parsed value, the raw text, the served model, tokens and latency", async () => {

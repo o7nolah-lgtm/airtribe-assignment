@@ -25,7 +25,9 @@ const LEAD_FIELDS = ["name", "email", "experience", "jobRole", "program"] as con
 
 const source = { quote: z.string().nullable(), from_confirmation: z.boolean() };
 const textDetail = z.object({ value: z.string(), ...source }).nullable();
-const duration = z.object({ years: z.number().nullable(), months: z.number().nullable() });
+// Numbers, not nullable: the prompt says the unit not mentioned is 0, and
+// Anthropic allows at most 16 nullable or union parameters per schema.
+const duration = z.object({ years: z.number(), months: z.number() });
 
 export const extractionSchema = z.object({
   language: z.string(),
