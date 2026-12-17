@@ -1,0 +1,23 @@
+// Every route, wired to its dependencies. The route files under src/app/api
+// use productionDeps; tests pass their own, so they run exactly this code.
+
+import { listDecisions, openChat, pollConversation, sendMessage } from "./conversations";
+import type { ApiDeps } from "./deps";
+import { handle } from "./http";
+import { listLeads, listTickets } from "./lists";
+
+export type IdContext = { params: Promise<{ id: string }> };
+
+export function makeRoutes(deps: () => ApiDeps) {
+  return {
+    openChat: (req: Request) => handle("POST /api/conversations", req, () => openChat(req, deps())),
+    poll: (req: Request, ctx: IdContext) =>
+      handle("GET /api/conversations/[id]", req, async () => pollConversation(req, (await ctx.params).id, deps())),
+    send: (req: Request, ctx: IdContext) =>
+      handle("POST /api/conversations/[id]/messages", req, async () => sendMessage(req, (await ctx.params).id, deps())),
+    decisions: (req: Request, ctx: IdContext) =>
+      handle("GET /api/conversations/[id]/decisions", req, async () => listDecisions(req, (await ctx.params).id, deps())),
+    leads: (req: Request) => handle("GET /api/leads", req, () => listLeads(req, deps())),
+    tickets: (req: Request) => handle("GET /api/tickets", req, () => listTickets(req, deps())),
+  };
+}
