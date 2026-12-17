@@ -5,8 +5,8 @@ brief; this file holds the design decisions and build order.
 
 ## Status (2026-12-18)
 
-- **Done and pushed:** steps 0–5, plus the reply guardrails and backend
-  model choice (`f50d540`).
+- **Done and pushed:** steps 0–6 and 8, the reply guardrails and backend
+  model choice. `main` and `claude/airtribe-bot` are the same.
 - **Step 6 pipeline:** reviewed and committed. The DB trigger for failed
   decisions was dropped; a pipeline test checks the rule instead.
 - **Step 6, the rest (built, not reviewed yet):** reply scores in the eval,
@@ -30,14 +30,25 @@ brief; this file holds the design decisions and build order.
   "UI and design"); layouts came from Mobbin references (chat A, list A, key
   popup A with B's error strip, mobile B), with the review changes listed
   under step 8.
-- **Step 8 (built, not reviewed or committed yet):** chat screen, decision
-  panel, key popup. Details in §7.
+- **Step 8 (committed, `4715257`):** chat screen, decision panel, key popup,
+  plus the UI pass (grouped messages, "why" row, one details list with a
+  status, lead checklist that marks what changed, Satoshi). Details in §7.
+- **Sales flow (committed with step 8):** rows 28–35 and 31a in §2 (reply in
+  kind, emergency, explore, suggest one program, offer a call before asking
+  for contact details, respect a plain "no", stop after a question is
+  skipped twice, no selling in a support chat). New intents `exploring` and
+  `emergency`. Programs got `audience`, `curriculum` and `format`
+  (migration 0005); the reply writer may quote them. Prompts `extract-v3`,
+  `reply-v4`. 791 tests pass.
 - **Open:**
-  - "Which course is better for me?" (no program named) is read as
-    off-topic. Only the extraction prompt can fix it.
-  - Satoshi licence not checked yet: the system font stands in.
+  - Eval not rerun since `extract-v3` and `reply-v4`, and its cases don't
+    know the new intents: "which course is better for me?" still expects
+    `program_question` or `lead_interest`, where `exploring` is now meant.
   - No committed UI smoke test yet: Playwright would be a new dependency
     (needs your OK). Step 8 was checked by a throwaway headless-Chrome script.
+  - Seed rule loosened by the sales-flow work: a duration ("about 16 weeks")
+    is now allowed in a program's `format`, nowhere else. Keep or remove?
+  - Hide the lead checklist in ticket-only chats?
   - Input borders use `#666`; not confirmed.
   - shadcn/ui is in the stack but not used: native `<dialog>` for the popup
     and drawer, no new dependencies. Keep or switch?
@@ -46,7 +57,7 @@ brief; this file holds the design decisions and build order.
 
 | Table | Key columns | Constraints / notes |
 |---|---|---|
-| `programs` | id, slug, name, description, active | `UNIQUE(slug)`. `description` is a short generic text the bot may quote. No fees or dates. |
+| `programs` | id, slug, name, description, audience, curriculum, format, active | `UNIQUE(slug)`. `description`, `audience` (who it's for), `curriculum` and `format` are short generic texts the bot may quote. No fees or dates; a duration only in `format` (a test checks). |
 | `contacts` | id, phone (E.164), name, email, job_role, years_experience (numeric(3,1)), interested_program_id, not_interested_at, created_at, updated_at | `UNIQUE(phone)`. Partial lead details live here so later conversations and nudges reuse them. Created with `INSERT … ON CONFLICT (phone) DO UPDATE … RETURNING`. Phone normalised with libphonenumber, default region IN. |
 | `enrollments` | contact_id, program_id, cohort | `UNIQUE(contact_id, program_id)`. "Enrolled" means a row exists. |
 | `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, refusals jsonb (count per refused detail, row 2a), lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §4. |
@@ -78,7 +89,7 @@ Precedence (each has a test):
 | # | Situation | Action | Saved |
 |---|---|---|---|
 | 1 | Extraction failed, timed out or failed Zod | `FALLBACK_STAY`: repeat the last question | Decision only |
-| 2 | Lead intent (or in lead flow), fields missing | `ASK_MISSING`: next 1–2 of name → program → email → experience → role | Valid fields on contact; rejected ones in the decision |
+| 2 | Lead intent (or in lead flow), fields missing | `ASK_MISSING`: next 1–2 in the order program → role and experience → name and email (contact details only after interest is shown, row 32) | Valid fields on contact; rejected ones in the decision |
 | 2a | User refuses a detail ("I won't share my email") | First time: ask once more, saying why we need it. Second time: `STOP_ASKING` that detail, keep what we have, ask for the others. If they share it later, carry on (the lead is created when all six are there) | Count in `conversations.refusals`; other details on contact |
 | 3 | Program unclear or not in the list | `ASK_PROGRAM` with the options | Nothing |
 | 3a | Unverified values (§3), including every experience value | Saved like verified ones and **echoed back in the same reply** that asks the next question: "Got it, riya@gmail.com. Which program are you interested in?" No extra question, no waiting for a "yes". Verified values are not echoed; the lead recap shows them | Values on contact; status per value in the decision |
@@ -108,10 +119,19 @@ Precedence (each has a test):
 | 24 | Any other inbound message while a nudge is pending: in **another** conversation, or in its own but none of 21–23a | Close the nudge; handle the message normally. Only an explicit stop (21) opts out. | Nudge `other` |
 | 25 | Fees, dates, discounts | `DEFER_TO_TEAM`, continue the flow | Nothing |
 | 25a | A learner asks about their own course ("when's my next session?") | Enrolled: `DEFER_TO_TEAM` (course): the team will help. Not enrolled: `NOT_ENROLLED`. Never steered back to courses | Nothing |
-| 26 | Off-topic, greeting | `STEER` | Nothing |
-| 26a | Only off-topic (perhaps with a greeting, nothing else) while we wait on a question | `STEER` and ask exactly that question again; nothing else changes. Not for a clarifying question: that issue is filed (one question only) | Nothing |
+| 26 | Off-topic | `STEER` | Nothing |
+| 26a | Only off-topic (perhaps with a greeting, nothing else) while we wait on a question | `STEER`; the first time the reply steers back without repeating the question, the next time it asks exactly that question again; nothing else changes. An offer of a call is never pressed. Not for a clarifying question: that issue is filed (one question only) | Nothing |
 | 26b | Called off-topic but names one of our programs and reports no problem ("is PM good for a fresher?") | Read as a program question | As a program question |
 | 27 | Asks about an existing ticket | `TICKET_STATUS` | Nothing |
+| 28 | Nothing to act on and not off-topic: a hello, "ok", "thanks", "bye" | `GREET`: reply in kind | Nothing |
+| 29 | Intent `emergency` (someone's life, health or safety at risk) | `EMERGENCY`: care first, nothing asked this turn; a pending question waits. Ticket actions in the same message still run | Nothing |
+| 30 | Intent `exploring` (unsure which program), job role unknown | `EXPLORE`: ask about their work | Nothing |
+| 31 | `exploring`, job role known | `SUGGEST_PROGRAM`: one program, picked by `suggestProgram()` (pure, from the normalised role; no match → row 30), asked as "does that sound right?" | Pending confirm question |
+| 31a | Reply to a suggestion that engages ("sure, tell me", "what would I learn?") without naming another program, saying no or reporting an issue | Read as choosing that program | Program on contact |
+| 32 | Only contact details (name, email) still missing, and no interest shown yet (no `lead_interest`, no contact detail given, none asked before, no lead in focus) | `OFFER_CALL`: ask if they'd like the team to call before asking for details | Pending offer |
+| 33 | A plain "no" with nothing else, and no pending nudge | `RESPECT_NO`: stop asking, keep what they shared. Not `not_interested_at` | Pending question cleared |
+| 34 | The same question skipped (no answer, no refusal, nothing rejected) | First skip: ask it another way (`ASK_MISSING.angle`). Second skip: `STOP_ASKING`; the flow ends until they pick it up. Same for a suggestion or an offer not taken up | Skip count on the pending question |
+| 35 | Support chat (ticket signal, ticket here, or a ticket question pending) without `lead_interest` | No lead questions: a learner with a problem isn't sold to | Nothing |
 
 - **Withdrawn leads are invisible to every rule.**
   - "Has a lead for program X" always means an **active** lead: rows 4, 6
@@ -234,7 +254,7 @@ keeps what it measured.
   `anthropic/claude-haiku-5.5`, backup `openai/gpt-6-luna`, free
   `nvidia/nemotron-3.5-super-vl:free` (was GLM 5.3 free, dropped for 429s). Each has providers with structured outputs;
   `require_parameters: true` routes only to those. No automatic switching.
-- **Prompt versions:** `extract-v2`, `reply-v3` (in `config.ts`, logged on
+- **Prompt versions:** `extract-v3`, `reply-v4` (in `config.ts`, logged on
   every decision). Bump on any prompt change.
 - **Extraction:** one call, strict JSON schema generated from the Zod schema
   (a test checks it's strict), temperature 0 where the model takes it (Haiku 5.5 and GPT-6 Luna don't: with `require_parameters` it left no provider, 404), 20 s, 1,000 output tokens.
@@ -371,7 +391,7 @@ push.
 | 5 | **Eval script**: 67 messages (English 18, Hinglish 25, Hindi 8, Tamil 9, Marathi 7), 10 of them a holdout never used for tuning; includes off-topic and rude messages and real-interest questions ("is PM good for a fresher?"). **Run** (see Status). Reply scores (step 6, not reviewed): every understood turn also runs `decide()`, the draft and the reply writer; reported separately from extraction, per language: how often a reply fails a check and falls back to the template, and for each failure the reason and its length against the draft. Every reply is saved for reading (`replies.md`). Worst case for a full run with replies: $0.35 of the $1 budget (`npm run eval` prints it; `--run` is needed to call anything). Paced: Luna (new-account limit 20 a minute) and free models run one call at a time, ≤ 17 a minute, 429s retried after 15, 30 and 60 s. The report also gives the full-turn time (extraction + reply) per model. Worst cases now count UTF-8 bytes as tokens, a true bound for Tamil and Devanagari | Intent and extraction accuracy, reply fallback rate per language, full-turn time. The verifier was measured too and dropped (§3a) |
 | 6 | Message pipeline (§4) | Integration tests with a fake classifier that adds delays. **R1 stress test is written first and shown failing against the old single-statement release** (polling disabled), then fixed. Also: crash after commit still leaves a reply; an expired lease can't commit; one lead from two conversations; failed then new message processed in order; double-send; a failed decision never handles a message (test, no DB rule). The two nudge cases moved to step 11. **Not reviewed yet:** API routes (open a chat by phone, send, poll, list leads and tickets, decisions for a conversation); polling backstop, tested with a worker that died halfway; the key comes in a header and never reaches the DB, logs or errors; bad input gets a clear 4xx error, never a crash |
 | 7 | **Stop:** design proposal from `design/` | You review |
-| 8 | Chat screen, decision panel, BYOK popup, no-key state (§7) | Unit tests for the panel sentence, rule names, lead checklist and seed text; DB tests for the new endpoints; screenshots from a headless-Chrome run. Playwright smoke test **pending your OK** (new dependency). **Stop for review** |
+| 8 | Chat screen, decision panel, BYOK popup, no-key state (§7) | Unit tests for the panel sentence, rule names, lead checklist and seed text; DB tests for the new endpoints; screenshots from a headless-Chrome run. Playwright smoke test **pending your OK** (new dependency). **Done**, committed `4715257` |
 | 9 | **Deploy** to Vercel and Neon (with your accounts) | All flows on the live link |
 | 10 | Leads, tickets, contacts/admin screens | Playwright smoke test |
 | 11 | Nudges: `canNudge()`, send, reply handling | Unit and integration tests, including (moved from step 6) a reply to a nudge from another chat closes it as `other`, and parallel nudges create one |
@@ -392,16 +412,23 @@ tsx, eslint with eslint-config-next, Playwright (pre-installed).
   the list and the chat are separate screens. The open chat is in the URL
   (`?c=<id>`).
 - **Decision panel**, top to bottom: one plain sentence built by code from the
-  logged decision (`src/lib/ui/summary.ts`), the lead checklist ("Lead: 2 of
-  6 details", the contact as it is now), then intent, actions, rules as
-  number and name (`src/lib/decide/rule-names.ts`), outcome, accepted,
-  unverified (repeated back), rejected with the reason in words, the call
-  (model, prompts, latency, tokens, fallbacks, error), failed tries, raw
-  output. Clicking a message selects it; the latest is selected by default.
+  logged decision (`src/lib/ui/summary.ts`) with time and outcome; one "why"
+  row: intent → rules as number and name (`src/lib/decide/rule-names.ts`) →
+  action; one details list, each with a status: saved, repeated back (with
+  the quoted words), or rejected with the reason in words ("No details in
+  this message." when there are none); the lead checklist as small chips
+  ("Lead: 2 of 6 details now"), fields changed on this message in lavender.
+  Collapsed: the call (model, prompts, latency, tokens, fallbacks, error),
+  failed tries (only if any), raw output. Empty sections are hidden.
+  Clicking a message selects it; the latest is selected by default.
 - **Chat:** a sent message shows at once, then a typing indicator while the
   turn runs (polls every 1.2 s while busy). A failed message says why, with
   Retry (same client message id, so no duplicate), "Retry with the free
-  model" where it helps, or "Check key". Under a bot reply: only the time.
+  model" where it helps, or "Check key". Messages from the same sender are grouped, with one time per group. Bot
+  messages are at most about 60 characters a line (`31em`), with no single
+  word left on the last line. The open chat is in the list even before its
+  first message (`?include=`), with a purple bar and a lighter row; an
+  unnamed contact gets a person icon.
   Header: Visitor, or Enrolled · program · cohort, plus Not interested.
 - **Key popup:** key (masked), the three models with the free one's note,
   Test & save → `POST /api/key/test` (GET /key, then one tiny structured
@@ -414,4 +441,9 @@ tsx, eslint with eslint-config-next, Playwright (pre-installed).
   response, ticket ids and program names in the decisions response,
   `POST /api/key/test`.
 - **Fonts:** Space Mono, Instrument Serif, Noto Sans Devanagari and Tamil via
-  `next/font` (served from our domain, OFL). Satoshi waits for its licence.
+  `next/font` (served from our domain, OFL). Satoshi (400, 500, 700) is
+  self-hosted with `@font-face`: its licence (ITF Free Font License) allows
+  that but forbids putting the files in a repo or changing them, so
+  `scripts/fonts.ts` downloads them from Fontshare's CDN on `predev` and
+  `prebuild` into gitignored `public/fonts/satoshi/`. Checked in the browser:
+  the rendered font is Satoshi and the three files load.
