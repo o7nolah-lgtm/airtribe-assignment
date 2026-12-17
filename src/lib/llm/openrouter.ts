@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CALLS, OPENROUTER_BASE_URL } from "./config";
 import { kindForStatus, LlmError, type LlmErrorKind } from "./errors";
 import { logLlm } from "./log";
+import { redact } from "./redact";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -68,7 +69,8 @@ export async function callStructured<T>(c: StructuredCall<T>): Promise<CallResul
   const parsed = completionShape.safeParse(payload);
   if (!parsed.success) throw new LlmError("bad_output", "Response has no message", { raw: text, secrets: [c.key] });
   const choice = parsed.data.choices[0]!;
-  const raw = choice.message.content ?? "";
+  // Redacted even on success: the raw output goes to the decision log.
+  const raw = redact(choice.message.content ?? "", c.key);
   if (choice.finish_reason === "length") {
     throw new LlmError("bad_output", "Output cut off by the token cap", { raw, secrets: [c.key] });
   }

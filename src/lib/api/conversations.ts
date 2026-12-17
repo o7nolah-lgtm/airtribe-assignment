@@ -6,6 +6,7 @@ import { z } from "zod";
 import { botDecisions, contacts, conversations, decisionMessages, messages } from "@/db/schema";
 import { userMessage, type LlmErrorKind } from "../llm/errors";
 import { logLlm } from "../llm/log";
+import { redact } from "../llm/redact";
 import { readLlmSettings } from "../llm/settings";
 import { validatePhone } from "../validation/fields";
 import { drain, submitMessage } from "../pipeline/pipeline";
@@ -65,7 +66,10 @@ export async function sendMessage(req: Request, rawId: string, deps: ApiDeps): P
   const input = await readJson(req, sendSchema);
   await mustExist(deps, conversationId);
 
-  const r = await submitMessage({ ...deps, settings: llm.settings }, { conversationId, clientMessageId: input.clientMessageId, body: input.body });
+  // A key pasted into the chat (this one, or any key-shaped string) is
+  // redacted before the message is saved, so no row or prompt ever holds it.
+  const body = redact(input.body, llm.settings.key);
+  const r = await submitMessage({ ...deps, settings: llm.settings }, { conversationId, clientMessageId: input.clientMessageId, body });
   if (r.status === "failed") {
     const kind = (await failureKinds(deps, [r.messageId])).get(r.messageId) ?? "upstream";
     return json({ messageId: r.messageId, status: "failed", error: { kind, ui: userMessage(kind, llm.settings.model) } });

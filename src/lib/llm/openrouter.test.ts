@@ -211,6 +211,12 @@ describe("the key never appears in logs or errors", () => {
     ["a key-shaped string that isn't this key", completion("sk-or-v1-ffffffffffffffffffffffffffffffff")],
   ];
 
+  it("valid output that holds the key: the raw text for the decision log is redacted", async () => {
+    const r = await call(fakeFetch(completion({ answer: `here: ${FAKE_KEY}` })));
+    expect(r.raw).not.toContain(FAKE_KEY);
+    expect(r.raw).toContain("[redacted]");
+  });
+
   it.each(echoes)("%s", async (_case, answer) => {
     const e = await failure(call(fakeFetch(answer)));
     const everything = [e.message, e.stack ?? "", String(e), JSON.stringify(e), e.raw ?? "", ...logged].join("\n");
