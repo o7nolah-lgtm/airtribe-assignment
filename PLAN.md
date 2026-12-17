@@ -10,7 +10,7 @@ brief; this file holds the design decisions and build order.
 | `programs` | id, slug, name, description, active | `UNIQUE(slug)`. `description` is a short generic text the bot may quote. No fees or dates. |
 | `contacts` | id, phone (E.164), name, email, job_role, years_experience (numeric(3,1)), interested_program_id, not_interested_at, created_at, updated_at | `UNIQUE(phone)`. Partial lead details live here so later conversations and nudges reuse them. Created with `INSERT … ON CONFLICT (phone) DO UPDATE … RETURNING`. Phone normalised with libphonenumber, default region IN. |
 | `enrollments` | contact_id, program_id, cohort | `UNIQUE(contact_id, program_id)`. "Enrolled" means a row exists. |
-| `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §4. |
+| `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, refusals jsonb (count per refused detail, row 2a), lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §4. |
 | `messages` | id (bigint identity), conversation_id, role (`user`/`bot`), body, client_message_id, status, decision_id (bot replies only), created_at | `UNIQUE(conversation_id, client_message_id)`. Ordered by `id`, not a per-conversation seq. User status: `pending`/`processed`/`failed`. Bot status: `template`/`final`. |
 | `bot_decisions` | id, conversation_id, intents, extracted jsonb, rejected jsonb (field, value, reason), actions jsonb, rules_fired, outcome (`applied`/`no_change`/`failed`), model, prompt_version, latency_ms, tokens_in/out, raw_output, error, extraction_fallback, reply_fallback, verifier jsonb (step 4: on/off, model, score per value, latency, skipped reason), created_at | One row per turn, **every** turn, including fallbacks, key errors and turns that save nothing. |
 | `decision_messages` | decision_id, message_id, handled | Every decision that tried a message, in one place, so the UI shows the decision beside each message. A message that failed and was retried links to both decisions: the failed attempt with `handled = false`, the one that handled it with `handled = true` (even if it ended in a fallback, where the decision's outcome is `no_change`). **Partial unique index `(message_id) WHERE handled`**: a message is handled once, so it can never create a lead or ticket twice. A batched turn links several messages to one decision. |
@@ -40,6 +40,7 @@ Precedence (each has a test):
 |---|---|---|---|
 | 1 | Extraction failed, timed out or failed Zod | `FALLBACK_STAY`: repeat the last question | Decision only |
 | 2 | Lead intent (or in lead flow), fields missing | `ASK_MISSING`: next 1–2 of name → program → email → experience → role | Valid fields on contact; rejected ones in the decision |
+| 2a | User refuses a detail ("I won't share my email") | First time: ask once more, saying why we need it. Second time: `STOP_ASKING` that detail, keep what we have, ask for the others. If they share it later, carry on (the lead is created when all six are there) | Count in `conversations.refusals`; other details on contact |
 | 3 | Program unclear or not in the list | `ASK_PROGRAM` with the options | Nothing |
 | 3a | Unverified values (§3), including every experience value | Saved like verified ones and **echoed back in the same reply** that asks the next question: "Got it, riya@gmail.com. Which program are you interested in?" No extra question, no waiting for a "yes". Verified values are not echoed; the lead recap shows them | Values on contact; status per value in the decision |
 | 3b | User says an echoed value is wrong and gives the right one | Later corrections replace earlier values (existing rule); echo the new one | Corrected value on contact (and on the lead if one exists) |
@@ -65,8 +66,10 @@ Precedence (each has a test):
 | 21 | Explicit "stop" / "don't contact me", any time, any conversation | `OPT_OUT`; other actions in the same message still run | `not_interested_at`; pending nudge → `declined` |
 | 22 | Plain "no" in reply to a nudge, in the nudge's conversation, with no other interest | `DECLINE_NUDGE` | Nudge `declined`, `not_interested_at` |
 | 23 | "Maybe later" to a nudge | `ACK_LATER` | Nudge `later` |
-| 24 | Any inbound message from a contact with a pending nudge, in **another** conversation | Close the nudge; handle the message normally. Only an explicit stop (21) opts out. | Nudge `other` |
+| 23a | Interest (lead or program question) in reply to a nudge, in its conversation; beats a "no" in the same message | Lead flow (2 / 4), asking only for what's missing | Nudge `interested` |
+| 24 | Any other inbound message while a nudge is pending: in **another** conversation, or in its own but none of 21–23a | Close the nudge; handle the message normally. Only an explicit stop (21) opts out. | Nudge `other` |
 | 25 | Fees, dates, discounts | `DEFER_TO_TEAM`, continue the flow | Nothing |
+| 25a | A learner asks about their own course ("when's my next session?") | Enrolled: `DEFER_TO_TEAM` (course): the team will help. Not enrolled: `NOT_ENROLLED`. Never steered back to courses | Nothing |
 | 26 | Off-topic, greeting | `STEER` | Nothing |
 | 27 | Asks about an existing ticket | `TICKET_STATUS` | Nothing |
 
@@ -80,6 +83,28 @@ Precedence (each has a test):
   - Leads are read through one repository helper that filters
     `status = 'active'`. Tests check that each rule ignores a withdrawn lead.
 - `not_interested_at` only blocks nudges. Inbound chat works normally.
+- **Decided while building step 3** (each has a test):
+  - **One question per reply.** A ticket question (clarify, which ticket)
+    goes first; the lead question waits. The flow after a turn follows the
+    question it ends on; no question means no flow.
+  - **Switching flows** needs a clear new intent: a lead flow carries on
+    through details, "ok", pricing and off-topic, not through an issue. A
+    switch drops the old question (L4).
+  - **After the one clarifying question,** the next message files the
+    ticket whatever it says (Other if still vague). If it clearly switches
+    to a lead, an enrolled learner's vague issue is still filed as Other, so
+    it isn't lost, and the new topic is handled in the same reply. For
+    someone not enrolled it's dropped (row 20 would give it no ticket).
+  - **Which ticket:** an answer naming one of the tickets we listed updates
+    it, with both messages; anything else asks again.
+  - **Asking again:** a detail rejected or cleared this turn is asked on its
+    own (up to two) before the next missing ones.
+  - **CREATE_LEAD** re-checks all six with the step 2 validators, so a bad
+    value from anywhere counts as missing. A random test runs 20,000 turns.
+  - **Correction to a program they're enrolled in:** `ALREADY_ENROLLED`;
+    the focus lead is left as it is.
+  - **Echo** is skipped on the turn a lead is created: the recap lists
+    every value.
 - Code inserts ticket IDs and the lead recap into replies. The LLM writes
   only the wording around them.
 

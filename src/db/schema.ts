@@ -143,6 +143,9 @@ export const conversations = pgTable(
     pendingQuestion: jsonb("pending_question"),
     // The lead being discussed here; corrections apply to it.
     focusLeadId: uuid("focus_lead_id").references((): AnyPgColumn => leads.id),
+    // How often each lead detail was refused here, e.g. { "email": 1 }.
+    // Refused twice: never asked for again in this conversation (row 2a).
+    refusals: jsonb("refusals").$type<Partial<Record<string, number>>>().notNull().default({}),
     // Per-conversation processing lease (PLAN.md §4).
     leaseToken: uuid("lease_token"),
     leaseUntil: timestamp("lease_until", { withTimezone: true }),

@@ -332,3 +332,23 @@ describe("conversations", () => {
     );
   });
 });
+
+describe("conversations: refusal counts (row 2a)", () => {
+  it("start empty and store a count per detail", async () => {
+    const contact = await makeContact(db);
+    const conv = await makeConversation(db, contact.id);
+    const [fresh] = await db.select().from(conversations).where(eq(conversations.id, conv.id));
+    expect(fresh!.refusals).toEqual({});
+
+    await db.update(conversations).set({ refusals: { email: 2 } }).where(eq(conversations.id, conv.id));
+    const [after] = await db.select().from(conversations).where(eq(conversations.id, conv.id));
+    expect(after!.refusals).toEqual({ email: 2 });
+  });
+
+  it("can't be null", async () => {
+    const contact = await makeContact(db);
+    const conv = await makeConversation(db, contact.id);
+    const err = await db.execute(sql`UPDATE conversations SET refusals = NULL WHERE id = ${conv.id}`).catch((e: unknown) => e);
+    expect((err as { cause?: { code?: string } }).cause?.code).toBe("23502"); // not_null_violation
+  });
+});

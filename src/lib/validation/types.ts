@@ -14,7 +14,8 @@ export type RejectReason =
   | "out_of_range"
   | "is_program" // a program name given as a person's name
   | "ambiguous_program"
-  | "unknown_program";
+  | "unknown_program"
+  | "verifier_rejected"; // the optional verifier (PLAN.md §3a) scored it below 0.1
 
 export type Flag =
   | "single_word" // name has one word: decide() may ask once for a surname
@@ -29,11 +30,23 @@ export type DetailSource =
   | { kind: "quote"; quote: string } // exact words from the new message
   | { kind: "confirmation" }; // a "yes" to the bot's confirm question
 
+export type TicketCategory = "login" | "payment" | "recording" | "other";
+
+// A vague issue waiting for the user's answer to our one clarifying question.
+export type PendingIssue = {
+  category: TicketCategory;
+  summary: string;
+  details: string;
+  claimsPaid: boolean;
+  programId: string | null;
+};
+
 // What the bot last asked (conversations.pending_question).
 export type PendingQuestion =
   | { kind: "fields"; fields: LeadField[] }
   | { kind: "confirm"; field: LeadField; value: string | number }
-  | { kind: "clarify" };
+  | { kind: "clarify"; issue: PendingIssue }
+  | { kind: "which_ticket"; ticketIds: string[]; details: string };
 
 // The LLM returns years and months separately; code adds them up.
 // "1 year 6 months" → { years: 1, months: 6 } → 1.5. Null or missing is 0.
