@@ -1,10 +1,12 @@
-// The extraction eval: runs every case against the chosen models and writes
-// a report. Real calls, real money: guarded by a budget (default $1).
+// The eval: runs every case against the chosen models and writes a report.
+// Each turn is one extraction call and one reply call, scored apart.
+// Real calls, real money: guarded by a budget (default $1).
 //
 //   npm run eval                       all models, Jev on and off for the default
+//   npm run eval -- --plan             print the worst-case cost and stop (no key needed)
 //   npm run eval -- --models=default   one model (default, backup, free or an id)
 //   npm run eval -- --set=holdout      only the holdout cases (tuning, holdout, all)
-//   npm run eval -- --budget=0.5 --no-jev --only=hi-teen
+//   npm run eval -- --budget=0.5 --no-jev --no-replies --only=hi-teen
 //
 // The key comes from OPENROUTER_API_KEY in .env.local. It is never printed:
 // everything this script writes goes through redact().
@@ -16,13 +18,22 @@ import { EXTRACTION_SYSTEM_PROMPT, buildExtractionUserMessage } from "../src/lib
 import { OpenRouterExtractor, type ExtractRequest } from "../src/lib/llm/extractor";
 import { checkKey } from "../src/lib/llm/openrouter";
 import { redact } from "../src/lib/llm/redact";
+import { REPLY_SYSTEM_PROMPT, writeReply } from "../src/lib/llm/reply";
+import { draftReply } from "../src/lib/llm/templates";
 import { applyVerifier, JevVerifier, type ValueVerifier, type VerifierReport } from "../src/lib/llm/verifier";
 import { CASES, type EvalCase } from "./cases";
+import { formatReplies, formatReplyReport, replyInputFor, replyRecord, type ReplyRecord } from "./replies";
 import { Budget, formatReport, inSet, percentile, scoreTurn, summarize, type CaseSet, type TurnResult } from "./score";
 import { turnInputs } from "./turns";
 
 // Jev's price isn't listed; assume this per call and check /key usage too.
 const JEV_WORST_CASE = 0.002;
+// The draft isn't known before the extraction runs. Planned at this size;
+// each reply call is checked again with its real draft.
+const PLANNED_DRAFT_BYTES = 2_000;
+// Worst cases count UTF-8 bytes as tokens: a token is at least one byte, so
+// this holds for Tamil and Devanagari too (one per character didn't).
+const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
 // ─── Setup ────────────────────────────────────────────────────────────────────
 
@@ -38,20 +49,20 @@ const BUDGET = Number(args.get("budget") ?? 1);
 const SET = (args.get("set") ?? "all") as CaseSet;
 const WITH_JEV = !args.has("no-jev");
 const ONLY = args.get("only");
+const PLAN_ONLY = args.has("plan");
+const WITH_REPLIES = !args.has("no-replies");
 const MODEL_IDS = (args.get("models") ?? "default,backup,free").split(",").map((m) => MODELS.find((x) => x.tier === m || x.id === m)?.id ?? m);
 
 type Price = { prompt: number; completion: number };
 type Job = { c: EvalCase; turn: number; request: ExtractRequest };
 
 async function main() {
-  if (!KEY) {
+  if (!KEY && !PLAN_ONLY) {
     print("OPENROUTER_API_KEY is not set in .env.local. Nothing was run.");
     process.exit(1);
   }
   const cases = CASES.filter((c) => inSet(c, SET) && (!ONLY || c.id === ONLY));
   const prices = await loadPrices(MODEL_IDS);
-  const keyStart = await checkKey(KEY);
-  print(`Key OK. Credit left: ${keyStart.limitRemaining === null ? "no limit set" : `$${keyStart.limitRemaining.toFixed(2)}`}.`);
 
   const jobs = (model: string): Job[] => cases.flatMap((c) => turnInputs(c).map((input, turn) => ({
     c, turn,
@@ -59,18 +70,35 @@ async function main() {
   })));
   const worstCase = (j: Job) => {
     const p = prices.get(j.request.model)!;
-    const chars = EXTRACTION_SYSTEM_PROMPT.length + buildExtractionUserMessage(j.request).length;
-    return chars * p.prompt + CALLS.extraction.maxTokens * p.completion; // one token per character: generous
+    const promptBytes = bytes(EXTRACTION_SYSTEM_PROMPT) + bytes(buildExtractionUserMessage(j.request));
+    return promptBytes * p.prompt + CALLS.extraction.maxTokens * p.completion;
   };
+  // The reply call: system prompt, language, user message and draft, plus tags.
+  const replyWorstCase = (model: string, user: string, draftBytes: number) => {
+    const p = prices.get(model)!;
+    return (bytes(REPLY_SYSTEM_PROMPT) + bytes(user) + draftBytes + 200) * p.prompt + CALLS.reply.maxTokens * p.completion;
+  };
+  const plannedFor = (m: string) => ({
+    extraction: jobs(m).reduce((s, j) => s + worstCase(j), 0),
+    replies: WITH_REPLIES ? jobs(m).reduce((s, j) => s + replyWorstCase(m, j.request.messageText, PLANNED_DRAFT_BYTES), 0) : 0,
+  });
 
   const turnCount = jobs(MODEL_IDS[0]!).length;
-  const plannedWorst = MODEL_IDS.reduce((sum, m) => sum + jobs(m).reduce((s, j) => s + worstCase(j), 0), 0) + (WITH_JEV ? turnCount * JEV_WORST_CASE : 0);
-  print(`${cases.length} cases, ${turnCount} turns, models: ${MODEL_IDS.join(", ")}${WITH_JEV ? ", Jev on the default" : ""}.`);
+  const perModel = MODEL_IDS.map((m) => ({ m, ...plannedFor(m) }));
+  const plannedJev = WITH_JEV ? turnCount * JEV_WORST_CASE : 0;
+  const plannedWorst = perModel.reduce((s, x) => s + x.extraction + x.replies, 0) + plannedJev;
+  print(`${cases.length} cases, ${turnCount} turns, models: ${MODEL_IDS.join(", ")}${WITH_JEV ? ", Jev on the default" : ""}${WITH_REPLIES ? ", replies on" : ""}.`);
   print(`Worst case for the whole run: $${plannedWorst.toFixed(3)} (budget $${BUDGET}).`);
+  for (const x of perModel) print(`  ${x.m}: extraction $${x.extraction.toFixed(3)}, replies $${x.replies.toFixed(3)}`);
+  if (WITH_JEV) print(`  Jev: $${plannedJev.toFixed(3)}`);
   if (plannedWorst > BUDGET) {
     print("That could go over the budget. Nothing was run.");
     process.exit(1);
   }
+  if (PLAN_ONLY) return;
+
+  const keyStart = await checkKey(KEY);
+  print(`Key OK. Credit left: ${keyStart.limitRemaining === null ? "no limit set" : `$${keyStart.limitRemaining.toFixed(2)}`}.`);
 
   const budget = new Budget(BUDGET);
   const keyUsage = async () => {
@@ -80,6 +108,8 @@ async function main() {
 
   const results: TurnResult[] = [];
   const records: unknown[] = [];
+  const replies: ReplyRecord[] = [];
+  let repliesSkipped = 0;
   const verifierReports: { job: Job; report: VerifierReport; cost: number | null }[] = [];
   let stopped: string | null = null;
 
@@ -120,6 +150,21 @@ async function main() {
       results.push(result);
       records.push({ ...result, raw: outcome.log.raw, servedModel: outcome.log.model, tokensIn: outcome.log.tokensIn, tokensOut: outcome.log.tokensOut });
       if (recorder?.report) verifierReports.push({ job, report: recorder.report, cost: recorder.cost });
+
+      // The reply, as the pipeline would write it for this extraction.
+      if (WITH_REPLIES) {
+        const input = replyInputFor(job.c, job.request, outcome.understanding);
+        const replyWorst = replyWorstCase(model, turn.user, bytes(draftReply(input).text));
+        if (!budget.canSpend(replyWorst)) {
+          repliesSkipped += 1;
+        } else {
+          if (free) await sleep(3_000);
+          const language = outcome.kind === "understood" ? outcome.language : "the language of the user's message";
+          const reply = await writeReply({ key: KEY, model, language, userMessage: turn.user, input });
+          budget.record(reply.log.cost, replyWorst);
+          replies.push(replyRecord({ model, caseId: job.c.id, turn: job.turn, lang: job.c.lang, holdout: Boolean(job.c.holdout), user: turn.user, language }, input, reply));
+        }
+      }
 
       line += result.ok ? "." : result.error ? "!" : "x";
       if (line.length === 60 || i === turnCount - 1) {
@@ -163,18 +208,24 @@ async function main() {
       ? `Key usage went up by $${(keyEnd.usage - keyStart.usage).toFixed(4)} during the run (may lag a little; includes anything else using this key).`
       : "Key usage not reported by OpenRouter.",
     ...jevNotes(verifierReports, results, jevResults),
+    ...(WITH_REPLIES
+      ? [`Replies: ${replies.length} written, spend reported $${replies.reduce((s, r) => s + (r.cost ?? 0), 0).toFixed(4)}` +
+          (repliesSkipped ? `; ${repliesSkipped} skipped to stay in the budget` : "") + ". Every reply is in replies.md."]
+      : []),
     stopped ? `STOPPED EARLY: ${stopped}` : "Ran to the end.",
   ];
 
   const mistakes = [...results, ...jevResults.filter((j) => !j.ok && results.find((r) => r.model === j.model && r.caseId === j.caseId && r.turn === j.turn)?.ok)]
     .filter((r) => !r.ok)
     .sort((a, b) => a.model.localeCompare(b.model) || a.variant.localeCompare(b.variant) || order(a, b));
-  const report = formatReport(summaries, mistakes, notes);
+  replies.sort((a, b) => a.model.localeCompare(b.model) || a.caseId.localeCompare(b.caseId) || a.turn - b.turn);
+  const report = formatReport(summaries, mistakes, notes) + (WITH_REPLIES ? `\n\n${formatReplyReport(replies)}` : "");
 
   const dir = `eval/results/${new Date().toISOString().replace(/[:.]/g, "-")}`;
   mkdirSync(dir, { recursive: true });
   writeFileSync(`${dir}/report.md`, redact(report, KEY));
-  writeFileSync(`${dir}/results.json`, redact(JSON.stringify({ records, jev: verifierReports.map((v) => ({ caseId: v.job.c.id, turn: v.job.turn, report: v.report, cost: v.cost })) }, null, 2), KEY));
+  if (WITH_REPLIES) writeFileSync(`${dir}/replies.md`, redact(formatReplies(replies), KEY));
+  writeFileSync(`${dir}/results.json`, redact(JSON.stringify({ records, replies, jev: verifierReports.map((v) => ({ caseId: v.job.c.id, turn: v.job.turn, report: v.report, cost: v.cost })) }, null, 2), KEY));
   print(`\n${report}\n\nWritten to ${dir}/`);
 }
 

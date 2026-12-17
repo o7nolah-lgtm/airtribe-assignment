@@ -31,6 +31,7 @@ export type ReplyLog = {
   latencyMs: number | null;
   tokensIn: number | null;
   tokensOut: number | null;
+  cost: number | null; //        USD, as OpenRouter reports it
   raw: string | null;
   fallback: string | null; // why the template was used, or null
 };
@@ -38,8 +39,8 @@ export type ReplyLog = {
 const MAX_REPLY_CHARS = 1_200;
 // "Not much longer than the draft": room for another language or script
 // (Tamil runs longer than English), not for new sentences.
-const MAX_LENGTH_RATIO = 1.6;
-const LENGTH_SLACK = 40;
+export const MAX_LENGTH_RATIO = 1.6;
+export const LENGTH_SLACK = 40;
 const TICKET_ID = /\bTKT-\d+\b/i;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
@@ -106,6 +107,7 @@ export async function writeReply(req: {
     latencyMs: null,
     tokensIn: null,
     tokensOut: null,
+    cost: null,
     raw: null,
     fallback: null,
   };
@@ -130,7 +132,7 @@ export async function writeReply(req: {
       timeoutMs: CALLS.reply.timeoutMs,
       fetch: req.fetch,
     });
-    Object.assign(log, { servedModel: result.model, latencyMs: result.latencyMs, tokensIn: result.tokensIn, tokensOut: result.tokensOut, raw: result.raw });
+    Object.assign(log, { servedModel: result.model, latencyMs: result.latencyMs, tokensIn: result.tokensIn, tokensOut: result.tokensOut, cost: result.cost, raw: result.raw });
     const problem = checkReply(result.value.reply, draft.text, draft.slots);
     if (problem) return { text: template, log: { ...log, fallback: problem } };
     return { text: fillSlots(result.value.reply.trim(), draft.slots), log };
