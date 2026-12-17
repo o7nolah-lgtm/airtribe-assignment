@@ -2,11 +2,14 @@
 // Each turn is one extraction call and one reply call, scored apart.
 // Real calls, real money: guarded by a budget (default $1).
 //
-//   npm run eval                       all models, Jev on and off for the default
-//   npm run eval -- --plan             print the worst-case cost and stop (no key needed)
-//   npm run eval -- --models=default   one model (default, backup, free or an id)
-//   npm run eval -- --set=holdout      only the holdout cases (tuning, holdout, all)
-//   npm run eval -- --budget=0.5 --no-jev --no-replies --only=hi-teen
+// Nothing is called unless --run is given: without it the script prints the
+// plan and the worst-case cost, and stops (no key needed).
+//
+//   npm run eval                              the plan only
+//   npm run eval -- --run                     all models, Jev on and off for the default
+//   npm run eval -- --run --models=default    one model (default, backup, free or an id)
+//   npm run eval -- --run --set=holdout       only the holdout cases (tuning, holdout, all)
+//   npm run eval -- --run --budget=0.5 --no-jev --no-replies --only=hi-teen
 //
 // The key comes from OPENROUTER_API_KEY in .env.local. It is never printed:
 // everything this script writes goes through redact().
@@ -49,7 +52,7 @@ const BUDGET = Number(args.get("budget") ?? 1);
 const SET = (args.get("set") ?? "all") as CaseSet;
 const WITH_JEV = !args.has("no-jev");
 const ONLY = args.get("only");
-const PLAN_ONLY = args.has("plan");
+const PLAN_ONLY = !args.has("run");
 const WITH_REPLIES = !args.has("no-replies");
 const MODEL_IDS = (args.get("models") ?? "default,backup,free").split(",").map((m) => MODELS.find((x) => x.tier === m || x.id === m)?.id ?? m);
 
@@ -95,7 +98,10 @@ async function main() {
     print("That could go over the budget. Nothing was run.");
     process.exit(1);
   }
-  if (PLAN_ONLY) return;
+  if (PLAN_ONLY) {
+    print("Plan only: nothing was called. Add --run to run it.");
+    return;
+  }
 
   const keyStart = await checkKey(KEY);
   print(`Key OK. Credit left: ${keyStart.limitRemaining === null ? "no limit set" : `$${keyStart.limitRemaining.toFixed(2)}`}.`);

@@ -2,7 +2,7 @@
 // No retries and no model fallback: the caller decides what an error means.
 
 import { z } from "zod";
-import { CALLS, OPENROUTER_BASE_URL } from "./config";
+import { CALLS, OPENROUTER_BASE_URL, takesTemperature } from "./config";
 import { kindForStatus, LlmError, type LlmErrorKind } from "./errors";
 import { logLlm } from "./log";
 import { redact } from "./redact";
@@ -45,7 +45,9 @@ export async function callStructured<T>(c: StructuredCall<T>): Promise<CallResul
     model: c.model,
     messages: c.messages,
     max_tokens: c.maxTokens,
-    temperature: 0,
+    // Only where the model takes it: with require_parameters, an unsupported
+    // parameter leaves no provider at all (see MODELS in config.ts).
+    ...(takesTemperature(c.model) ? { temperature: 0 } : {}),
     response_format: {
       type: "json_schema",
       json_schema: { name: c.schemaName, strict: true, schema: jsonSchemaFor(c.schema) },

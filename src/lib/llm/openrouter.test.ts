@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { MODELS } from "./config";
 import { isKeyError, LlmError, userMessage } from "./errors";
 import { extractionSchema } from "./extraction-prompt";
 import { callStructured, checkKey, jsonSchemaFor, sameModel, testModel } from "./openrouter";
@@ -41,10 +42,29 @@ describe("callStructured: the request", () => {
     expect(req!.body).toMatchObject({
       model: "anthropic/claude-haiku-5.5",
       max_tokens: 100,
-      temperature: 0,
       provider: { require_parameters: true },
       response_format: { type: "json_schema", json_schema: { name: "test", strict: true } },
     });
+  });
+
+  // With require_parameters, a parameter the model doesn't take rules out
+  // every provider: OpenRouter answers 404 "No endpoints found that can
+  // handle the requested parameters". Haiku 5.5 and GPT-6 Luna don't take
+  // temperature (checked against OpenRouter, December 2026).
+  it.each([
+    ["anthropic/claude-haiku-5.5", false],
+    ["openai/gpt-6-luna", false],
+    ["z-ai/glm-5.3:free", true],
+  ])("%s: temperature 0 sent only if the model takes it (%s)", async (model, takesIt) => {
+    const fetch = fakeFetch(completion({ answer: "ok" }, { model }));
+    await call(fetch, { model });
+    const body = fetch.calls[0]!.body as Record<string, unknown>;
+    expect("temperature" in body).toBe(takesIt);
+    if (takesIt) expect(body.temperature).toBe(0);
+  });
+
+  it("every model in our list says whether it takes temperature", () => {
+    for (const m of MODELS) expect(typeof m.temperature, m.id).toBe("boolean");
   });
 
   it("the key goes only in the Authorization header", async () => {

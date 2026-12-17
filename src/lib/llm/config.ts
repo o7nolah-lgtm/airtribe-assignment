@@ -3,11 +3,17 @@
 // The short model list offered in the key popup. Each one supports
 // structured outputs on OpenRouter (checked per provider, December 2026).
 // The user picks; the app never switches models on its own.
+// `temperature`: whether the model takes it (OpenRouter's supported_parameters).
+// We send require_parameters, so a parameter the model doesn't take rules
+// out every provider (404 "No endpoints found that can handle the requested
+// parameters"). Only send temperature where it's listed.
 export const MODELS = [
-  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", tier: "default" },
-  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", tier: "backup" },
-  { id: "z-ai/glm-5.3:free", label: "GLM 5.3 (free, rate-limited)", tier: "free" },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", tier: "default", temperature: false },
+  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", tier: "backup", temperature: false },
+  { id: "z-ai/glm-5.3:free", label: "GLM 5.3 (free, rate-limited)", tier: "free", temperature: true },
 ] as const;
+
+export const takesTemperature = (model: string): boolean => MODELS.find((m) => m.id === model)?.temperature ?? false;
 
 export type ModelId = (typeof MODELS)[number]["id"];
 export const DEFAULT_MODEL: ModelId = MODELS[0].id;
