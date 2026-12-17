@@ -1,7 +1,7 @@
 import { validateEmail } from "./fields";
 import { matchProgram } from "./programs";
 import { quoteAppears } from "./quote";
-import { fold } from "./text";
+import { asciiDigits, fold } from "./text";
 import type { LeadField, ProgramRef } from "./types";
 
 // Can code tie the value the LLM extracted to its own quote?
@@ -94,9 +94,9 @@ function emailContradicted(value: string, message: string): boolean {
 
 const round1 = (x: number) => Math.round((x + Number.EPSILON) * 10) / 10;
 
-// Numbers written as digits in the quote. "13" is 13, never 3.
+// Numbers written as digits in the quote, in any script. "13" is 13, never 3.
 function numbersInQuote(quote: string): Set<number> {
-  return new Set([...fold(quote).matchAll(/\d+(?:\.\d+)?/g)].map((m) => round1(Number.parseFloat(m[0]))));
+  return new Set([...asciiDigits(fold(quote)).matchAll(/\d+(?:\.\d+)?/g)].map((m) => round1(Number.parseFloat(m[0]))));
 }
 
 // One { years, months } is consistent with the digits written if its total

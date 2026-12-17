@@ -34,3 +34,20 @@ export const FILLER = new Set([
   "hi", "hii", "hello", "hey", "no", "nah", "nope", "na", "nahi", "idk", "dunno", "sure", "fine", "thanks",
   "thank you", "thx", "my name", "my name is", "name", "nothing", "none", "nil", "null", "test", "abc", "asdf",
 ]);
+
+// Decimal digits in any script ("५", "௩", "٧", "５") as ASCII digits.
+// Unicode encodes every decimal digit (category Nd) in runs of ten, 0 to 9
+// in order, so a digit's value is its distance from the start of its run,
+// modulo 10. No table per script.
+const DECIMAL_DIGIT = /\p{Nd}/u;
+
+function digitValue(ch: string): number {
+  const cp = ch.codePointAt(0)!;
+  let start = cp;
+  while (start > 0 && DECIMAL_DIGIT.test(String.fromCodePoint(start - 1))) start--;
+  return (cp - start) % 10;
+}
+
+export function asciiDigits(input: string): string {
+  return input.replace(/\p{Nd}/gu, (ch) => (ch >= "0" && ch <= "9" ? ch : String(digitValue(ch))));
+}

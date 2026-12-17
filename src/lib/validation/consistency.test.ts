@@ -136,6 +136,27 @@ describe("contradicts: experience against the digits in its quote", () => {
   });
 });
 
+// Digits in any script count, by Unicode (decimal digit, Nd), not by a list.
+describe("contradicts: experience digits in other scripts", () => {
+  it.each([
+    ["Devanagari", "५ वर्षे", "५", { years: 5, months: 0 }, { years: 9, months: 0 }],
+    ["Devanagari, two digits and a decimal", "१२.५ साल", "१२.५", { years: 12.5, months: 0 }, { years: 2.5, months: 0 }],
+    ["Tamil", "௩ வருடம்", "௩", { years: 3, months: 0 }, { years: 7, months: 0 }],
+    ["Bengali", "৪ বছর", "৪", { years: 4, months: 0 }, { years: 1, months: 0 }],
+    ["Gujarati", "૬ મહિના", "૬", { years: 0, months: 6 }, { years: 0, months: 8 }],
+    ["Arabic-Indic", "٧ سنوات", "٧", { years: 7, months: 0 }, { years: 1, months: 0 }],
+    ["mixed scripts in a range", "३-4 saal", "३-4", { min: { years: 3, months: 0 }, max: { years: 4, months: 0 } }, { min: { years: 3, months: 0 }, max: { years: 6, months: 0 } }],
+  ])("%s: %j", (_script, quote, _digits, right, wrong) => {
+    expect(contradicts("experience", right, quote, `I said ${quote}`)).toBe(false);
+    expect(contradicts("experience", wrong, quote, `I said ${quote}`)).toBe(true);
+  });
+
+  it("a zero in another script is a written zero; another digit is not", () => {
+    expect(contradicts("experience", { years: 0, months: 0 }, "० वर्ष", "० वर्ष")).toBe(false);
+    expect(contradicts("experience", { years: 0, months: 0 }, "२ वर्ष", "२ वर्ष")).toBe(true);
+  });
+});
+
 describe("contradicts: other fields are never contradicted by code", () => {
   it.each([
     ["name", "Priya", "Riya"],
