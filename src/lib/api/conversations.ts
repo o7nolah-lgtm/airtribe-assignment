@@ -50,7 +50,9 @@ const sendSchema = z
     body: z
       .string("body is required")
       .max(MAX_MESSAGE_CHARS, `body is over ${MAX_MESSAGE_CHARS} characters`)
-      .refine((s) => s.trim().length > 0, "body is empty"),
+      .refine((s) => s.trim().length > 0, "body is empty")
+      // Postgres text can't hold it; it would fail the insert.
+      .refine((s) => !s.includes("\u0000"), "body contains a null character"),
   })
   .strict();
 
@@ -69,6 +71,15 @@ export async function sendMessage(req: Request, rawId: string, deps: ApiDeps): P
   // A key pasted into the chat (this one, or any key-shaped string) is
   // redacted before the message is saved, so no row or prompt ever holds it.
   const body = redact(input.body, llm.settings.key);
+  // A retry must be the same message. Different text under a used id is a
+  // client bug: say so rather than drop the new text.
+  const [used] = await deps.db
+    .select({ id: messages.id, body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.conversationId, conversationId), eq(messages.clientMessageId, input.clientMessageId)));
+  if (used && used.body !== body) {
+    throw new ApiError(409, "client_message_id_reused", "That clientMessageId was already used for a different message. Use a new one.", { messageId: used.id });
+  }
   const r = await submitMessage({ ...deps, settings: llm.settings }, { conversationId, clientMessageId: input.clientMessageId, body });
   if (r.status === "failed") {
     const kind = (await failureKinds(deps, [r.messageId])).get(r.messageId) ?? "upstream";

@@ -319,6 +319,23 @@ loop:
   pending messages and a free or expired lease. It uses the poller's key;
   without a key it only reads. Tested with a worker that died halfway (lease
   taken, turn never finished).
+- **API (step 6, not reviewed yet).** Handlers in `src/lib/api`, wired by
+  `makeRoutes()` for the route files and the tests alike. One error shape:
+  `{ error: { code, message } }`.
+  - `POST /api/conversations { phone }`: find or create the contact, start a
+    conversation, list the earlier ones.
+  - `POST /api/conversations/:id/messages { clientMessageId, body }`: 200
+    done (with the reply), 202 queued, 200 failed (key error kind and what
+    the UI says). Same id and text is a safe retry; same id with other text
+    is 409.
+  - `GET /api/conversations/:id?after=`: messages, failure reasons, lease
+    state, and what the backstop did.
+  - `GET /api/conversations/:id/decisions`, `GET /api/leads`, `GET /api/tickets`.
+  - Bad input is a 4xx naming the field: not JSON, wrong shape, unknown
+    fields or query parameters, ids that aren't UUIDs, a null character,
+    numbers out of range, over 16 KB.
+  - A key pasted into the chat (this key, or anything key-shaped) is
+    redacted before the message is saved, so no prompt or row holds it.
 - **Timeouts:** extraction 20s + verifier 2s + reply 10s, which is well
   under the lease.
   `maxDuration` is set. Lease times use the DB clock.
