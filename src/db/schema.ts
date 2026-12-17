@@ -175,7 +175,8 @@ export const botDecisions = pgTable(
     actions: jsonb("actions"),
     rulesFired: text("rules_fired").array().notNull().default(sql`'{}'::text[]`),
     outcome: decisionOutcome("outcome").notNull(),
-    model: text("model"),
+    model: text("model"), //             the model from our list that was asked
+    servedModel: text("served_model"), // what OpenRouter says answered
     promptVersion: text("prompt_version"),
     latencyMs: integer("latency_ms"),
     tokensIn: integer("tokens_in"),
@@ -187,6 +188,9 @@ export const botDecisions = pgTable(
     // The optional verifier (PLAN.md §3a): on/off, model, score and latency
     // per value, or why it was skipped. Null when it didn't run.
     verifier: jsonb("verifier"),
+    // The reply writer: model, served model, latency, tokens, and why the
+    // template was used, if it was. Null until the reply step runs.
+    replyLog: jsonb("reply_log"),
     createdAt: createdAt(),
   },
   (t) => [index("bot_decisions_conversation_idx").on(t.conversationId, t.createdAt)],
@@ -240,6 +244,8 @@ export const messages = pgTable(
 // At most one handled link per message (partial unique index, same pattern as
 // the pending-nudge index), so a message can never create a lead or ticket
 // twice. A batched turn links several messages to one decision.
+// A failed decision never handles a message. That is the pipeline's rule,
+// not a database one; tests/db/pipeline checks it.
 export const decisionMessages = pgTable(
   "decision_messages",
   {

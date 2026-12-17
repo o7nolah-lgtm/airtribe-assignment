@@ -22,6 +22,13 @@
       "when": 1797503496673,
       "tag": "0002_decision_verifier",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797522306508,
+      "tag": "0003_decision_served_model_reply_log",
+      "breakpoints": true
     }
   ]
 }

@@ -353,6 +353,19 @@ describe("conversations: refusal counts (row 2a)", () => {
   });
 });
 
+describe("bot_decisions: served model and reply log (step 6)", () => {
+  it("stores the model OpenRouter served and the reply writer's log", async () => {
+    const contact = await makeContact(db);
+    const conv = await makeConversation(db, contact.id);
+    const decision = await makeDecision(db, conv.id);
+    expect([decision.servedModel, decision.replyLog]).toEqual([null, null]);
+    const replyLog = { model: "z-ai/glm-5.3:free", servedModel: "z-ai/glm-5.3", fallback: "number not in the draft" };
+    await db.update(botDecisions).set({ servedModel: "z-ai/glm-5.3", replyLog }).where(eq(botDecisions.id, decision.id));
+    const [row] = await db.select().from(botDecisions).where(eq(botDecisions.id, decision.id));
+    expect([row!.servedModel, row!.replyLog]).toEqual(["z-ai/glm-5.3", replyLog]);
+  });
+});
+
 describe("bot_decisions.verifier (step 4)", () => {
   it("stores the verifier report, and is null when it didn't run", async () => {
     const contact = await makeContact(db);

@@ -3,6 +3,24 @@
 Approved plan. `CLAUDE.md` holds the working rules and `ASSIGNMENT.md` the
 brief; this file holds the design decisions and build order.
 
+## Status (2026-12-17)
+
+- **Done and pushed:** steps 0–5, plus the reply guardrails and backend
+  model choice (`f50d540`).
+- **Step 6 pipeline:** reviewed and committed. The DB trigger for failed
+  decisions was dropped; a pipeline test checks the rule instead.
+- **Step 6, the rest (built, not reviewed yet):** reply scores in the eval,
+  API routes, polling backstop, key safety tests, bad input tests. One
+  commit each, for review after.
+- **Step 5 eval not run yet:** you run it on your own machine with your key.
+  The Jev verifier stays off (`JEV_VERIFIER=on` to switch it on) until the
+  eval decides whether it stays.
+- **Open:**
+  - "Which course is better for me?" (no program named) is read as
+    off-topic. Only the extraction prompt can fix it; held until the eval
+    baseline is in.
+  - Whether 1.6× is too tight for Tamil: the eval's reply scores answer it.
+
 ## 1. Database schema
 
 | Table | Key columns | Constraints / notes |
@@ -12,7 +30,7 @@ brief; this file holds the design decisions and build order.
 | `enrollments` | contact_id, program_id, cohort | `UNIQUE(contact_id, program_id)`. "Enrolled" means a row exists. |
 | `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, refusals jsonb (count per refused detail, row 2a), lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §4. |
 | `messages` | id (bigint identity), conversation_id, role (`user`/`bot`), body, client_message_id, status, decision_id (bot replies only), created_at | `UNIQUE(conversation_id, client_message_id)`. Ordered by `id`, not a per-conversation seq. User status: `pending`/`processed`/`failed`. Bot status: `template`/`final`. |
-| `bot_decisions` | id, conversation_id, intents, extracted jsonb, rejected jsonb (field, value, reason), actions jsonb, rules_fired, outcome (`applied`/`no_change`/`failed`), model, prompt_version, latency_ms, tokens_in/out, raw_output, error, extraction_fallback, reply_fallback, verifier jsonb (step 4: on/off, model, score per value, latency, skipped reason), created_at | One row per turn, **every** turn, including fallbacks, key errors and turns that save nothing. |
+| `bot_decisions` | id, conversation_id, intents, extracted jsonb, rejected jsonb (field, value, reason), actions jsonb, rules_fired, outcome (`applied`/`no_change`/`failed`), model, served_model (what OpenRouter actually ran), prompt_version, latency_ms, tokens_in/out, raw_output, error, extraction_fallback, reply_fallback, verifier jsonb (step 4: on/off, model, score per value, latency, skipped reason), reply_log jsonb (step 6: reply model, served model, why a reworded reply was refused), created_at | One row per turn, **every** turn, including fallbacks, key errors and turns that save nothing. |
 | `decision_messages` | decision_id, message_id, handled | Every decision that tried a message, in one place, so the UI shows the decision beside each message. A message that failed and was retried links to both decisions: the failed attempt with `handled = false`, the one that handled it with `handled = true` (even if it ended in a fallback, where the decision's outcome is `no_change`). **Partial unique index `(message_id) WHERE handled`**: a message is handled once, so it can never create a lead or ticket twice. A batched turn links several messages to one decision. |
 | `leads` | id, contact_id, program_id, full_name, email, phone, years_experience (numeric(3,1)), job_role, status (`active`/`withdrawn`), conversation_id, created_at, updated_at | **`UNIQUE(contact_id, program_id)`**, including withdrawn rows. A withdrawn lead is reactivated rather than duplicated. |
 | `tickets` | id, public_id (`TKT-1042` from a sequence), contact_id, conversation_id, decision_id, issue_index, category (`login`/`payment`/`recording`/`other`), summary, details, verified, claims_paid, program_id NULL, cohort NULL, status, created_at, updated_at | **`UNIQUE(decision_id, issue_index)`**: one message can hold two issues, and a turn can never write the same issue twice. Program and cohort are copied from the enrollment when known (one enrollment, or the one the user names). |
@@ -127,7 +145,8 @@ The rules in `CLAUDE.md` apply, plus:
        them: neither its total nor each non-zero part is written ("3 years"
        → 5 is rejected; "1.5 years" → `{1, 6}` is fine, since its total is
        written; 0 needs a written 0).
-       No digits ("teen saal", other scripts) → can't prove anything.
+       Digits in any script count (Unicode digit category: "५ वर्षे" is 5).
+       No digits ("teen saal") → can't prove anything.
      - Known false reject: a message that types one address and speaks
        another ("old one riya@x.com, new one riya at y dot com") rejects
        the spoken one. The bot asks again; typing it fixes it.
@@ -184,7 +203,7 @@ The rules in `CLAUDE.md` apply, plus:
 
 ## 3a. Optional verifier for unverified values (Jev)
 
-Built in step 4, kept or dropped after step 5. Not built yet.
+Built in step 4 (off by default, `JEV_VERIFIER=on`). Kept or dropped after the step 5 eval runs.
 
 - **What:** `typesafe/jev-1.14` through OpenRouter's `/api/alpha/decisions`,
   asked per value: "does the message support this value as the user's
@@ -219,6 +238,8 @@ Built in step 4, kept or dropped after step 5. Not built yet.
   `anthropic/claude-haiku-5.5`, backup `openai/gpt-6-luna`, free
   `z-ai/glm-5.3:free`. Each has providers with structured outputs;
   `require_parameters: true` routes only to those. No automatic switching.
+- **Prompt versions:** `extract-v2`, `reply-v2` (in `config.ts`, logged on
+  every decision). Bump on any prompt change.
 - **Extraction:** one call, strict JSON schema generated from the Zod schema
   (a test checks it's strict), temperature 0, 20 s, 1,000 output tokens.
   The prompt says: never convert months, null when unsure, never guess,
@@ -236,11 +257,13 @@ Built in step 4, kept or dropped after step 5. Not built yet.
   fills the slots. Any failure or broken rule → the draft itself, filled
   (the template). Templates are English only.
 - **Reply guardrails (code):** the reworded reply may be at most 1.6× the
-  draft plus 40 characters, and may not contain a link, price, percentage,
+  draft plus 40 characters (the 1.6 is a guess for longer scripts such as
+  Tamil; the step 5 eval's reply scores test it), and may not contain a link, price, percentage,
   date (month or weekday) or number (in any script) that the draft doesn't
   have. A failure uses the template and logs the reason. Off-topic-only turns
   send the writer the language and the draft, never the user's message.
-- **Model choice (backend):** each request names the model in a header; only
+- **Model choice (backend):** each request sends the key in `x-openrouter-key`
+  and names the model in `x-openrouter-model` (missing → default); only
   ids in our list are accepted, an unknown one is refused
   (`model_not_allowed`), never swapped. The log keeps the model asked and the
   model OpenRouter says served it; a different one is logged as a warning.
@@ -268,12 +291,13 @@ loop:
     LLM extraction                                (no transaction open)
     validate; verifier on unverified values       (optional, no transaction open)
     TX: lock conversation, check lease_token = $t (fence)
-        lock contact FOR UPDATE                   (order: conversation → contact)
+        lock contact FOR NO KEY UPDATE            (order: conversation → contact)
         re-read state, decide(), write changes
         insert decision + decision_messages
         mark the loaded message IDs processed
         insert bot reply using the template text
-    LLM rewords the reply, update the row          (template stays if this fails)
+    LLM rewords the reply, update the row          (template stays if this fails;
+                                                   reply log saved on the decision)
     renew lease
   release lease and COMMIT
   check pending again (new statement)
@@ -285,8 +309,16 @@ loop:
   message was committed before our re-check, so we see it. If it came after,
   it gets the lease. The old single-statement release could miss it, because
   the statement sees data from when it started but takes the row lock later.
+- **Lock modes:** turns lock the conversation and contact rows `FOR NO KEY
+  UPDATE`, not `FOR UPDATE`. It serialises turns and lease changes the same
+  way, but doesn't block a new message being saved (its foreign key check
+  only needs `KEY SHARE`). Found while writing the R1 test.
+- **A failed decision never handles a message:** the pipeline's rule, checked
+  by a test. No DB rule: no logic hidden in the database.
 - **Polling backstop:** the poll endpoint starts processing when it sees
-  pending messages and a free or expired lease. It uses the poller's key.
+  pending messages and a free or expired lease. It uses the poller's key;
+  without a key it only reads. Tested with a worker that died halfway (lease
+  taken, turn never finished).
 - **Timeouts:** extraction 20s + verifier 2s + reply 10s, which is well
   under the lease.
   `maxDuration` is set. Lease times use the DB clock.
@@ -326,13 +358,13 @@ push.
 | 2 | Field validators, quote check, literal value-vs-quote check; three outcomes (rejected / unverified / verified); "mismatch" rejection for a non-typed email or wrong digits; experience as years + months | Table-driven unit tests (Hinglish, Hindi/Tamil/Marathi script, "riya at gmail dot com", filler, ranges, typed vs. returned email, digits vs. returned years) |
 | 3 | `decide()` | One test per row of §2, plus precedence and combined cases |
 | 4 | LLM layer: OpenRouter client, extractor prompt, reply writer, templates, classifier interface. **Optional verifier (§3a)** behind `ValueVerifier`, off/on in config; `bot_decisions.verifier` migration | Mocked fetch for each error type and malformed output. Verifier: score < 0.1 rejects; ≥ 0.1 stays unverified; timeout, 402, 429, 5xx, bad JSON and switched off all leave values unverified and the turn unaffected; it can never add or change a value; one call per turn |
-| 5 | **Eval script**: 25–30 main messages plus extra Hinglish (and Hindi, Tamil, Marathi) cases | You run it with your key, **verifier on and off**. I report intent and extraction accuracy, how many values end up verified / unverified / rejected, and for the verifier: wrong values from *our main LLM* it caught, right values it rejected, latency, cost. **It stays only if it catches mistakes our main LLM really makes.** |
-| 6 | Message pipeline (§4) | Integration tests with a fake classifier that adds delays. **R1 stress test is written first and shown failing against the old single-statement release** (polling disabled), then fixed. Also: crash after commit still leaves a reply; an expired lease can't commit; one lead from two conversations; failed then new message processed in order; reply to a nudge from another chat closes it as `other`; parallel nudges create one |
+| 5 | **Eval script**: 67 messages (English 18, Hinglish 25, Hindi 8, Tamil 9, Marathi 7), 10 of them a holdout never used for tuning; includes off-topic and rude messages and real-interest questions ("is PM good for a fresher?"). **Built, not run yet.** Reply scores (step 6, not reviewed): every understood turn also runs `decide()`, the draft and the reply writer; reported separately from extraction, per language: how often a reply fails a check and falls back to the template, and for each failure the reason and its length against the draft. Every reply is saved for reading | You run it with your key, **verifier on and off**. I report intent and extraction accuracy, reply fallback rate per language, how many values end up verified / unverified / rejected, and for the verifier: wrong values from *our main LLM* it caught, right values it rejected, latency, cost. **It stays only if it catches mistakes our main LLM really makes.** |
+| 6 | Message pipeline (§4) | Integration tests with a fake classifier that adds delays. **R1 stress test is written first and shown failing against the old single-statement release** (polling disabled), then fixed. Also: crash after commit still leaves a reply; an expired lease can't commit; one lead from two conversations; failed then new message processed in order; double-send; a failed decision never handles a message (test, no DB rule). The two nudge cases moved to step 11. **Not reviewed yet:** API routes (open a chat by phone, send, poll, list leads and tickets, decisions for a conversation); polling backstop, tested with a worker that died halfway; the key comes in a header and never reaches the DB, logs or errors; bad input gets a clear 4xx error, never a crash |
 | 7 | **Stop:** design proposal from `design/` | You review |
 | 8 | Chat screen, decision panel, BYOK popup, no-key state | Playwright smoke test, **stop for review** |
 | 9 | **Deploy** to Vercel and Neon (with your accounts) | All flows on the live link |
 | 10 | Leads, tickets, contacts/admin screens | Playwright smoke test |
-| 11 | Nudges: `canNudge()`, send, reply handling | Unit and integration tests |
+| 11 | Nudges: `canNudge()`, send, reply handling | Unit and integration tests, including (moved from step 6) a reply to a nudge from another chat closes it as `other`, and parallel nudges create one |
 | 12 | README final, live re-test | Manual run of all flows |
 
 Runtime: Node 24 (`.nvmrc`, `engines: 24.x`).
