@@ -12,7 +12,10 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U airtribe -d airtribe"]
+      # Check over TCP: on first start the image runs a temporary init server
+      # on the Unix socket only, then restarts. A socket check reports healthy
+      # too early and migrations hit "the database system is starting up".
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U airtribe -d airtribe"]
       interval: 2s
       timeout: 3s
       retries: 15

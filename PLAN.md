@@ -8,13 +8,13 @@ brief; this file holds the design decisions and build order.
 | Table | Key columns | Constraints / notes |
 |---|---|---|
 | `programs` | id, slug, name, description, active | `UNIQUE(slug)`. `description` is a short generic text the bot may quote. No fees or dates. |
-| `contacts` | id, phone (E.164), name, email, job_role, years_experience, interested_program_id, not_interested_at, created_at, updated_at | `UNIQUE(phone)`. Partial lead details live here so later conversations and nudges reuse them. Created with `INSERT … ON CONFLICT (phone) DO UPDATE … RETURNING`. Phone normalised with libphonenumber, default region IN. |
+| `contacts` | id, phone (E.164), name, email, job_role, years_experience (numeric(3,1)), interested_program_id, not_interested_at, created_at, updated_at | `UNIQUE(phone)`. Partial lead details live here so later conversations and nudges reuse them. Created with `INSERT … ON CONFLICT (phone) DO UPDATE … RETURNING`. Phone normalised with libphonenumber, default region IN. |
 | `enrollments` | contact_id, program_id, cohort | `UNIQUE(contact_id, program_id)`. "Enrolled" means a row exists. |
 | `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §3. |
 | `messages` | id (bigint identity), conversation_id, role (`user`/`bot`), body, client_message_id, status, decision_id (bot replies only), created_at | `UNIQUE(conversation_id, client_message_id)`. Ordered by `id`, not a per-conversation seq. User status: `pending`/`processed`/`failed`. Bot status: `template`/`final`. |
 | `bot_decisions` | id, conversation_id, intents, extracted jsonb, rejected jsonb (field, value, reason), actions jsonb, rules_fired, outcome (`applied`/`no_change`/`failed`), model, prompt_version, latency_ms, tokens_in/out, raw_output, error, extraction_fallback, reply_fallback, created_at | One row per turn, **every** turn, including fallbacks, key errors and turns that save nothing. |
-| `decision_messages` | decision_id, message_id | PK on both. Links a turn to every user message it handled, so the UI shows the decision beside each one. A message that failed and was retried links to both decisions. |
-| `leads` | id, contact_id, program_id, full_name, email, phone, years_experience, job_role, status (`active`/`withdrawn`), conversation_id, created_at, updated_at | **`UNIQUE(contact_id, program_id)`**, including withdrawn rows. A withdrawn lead is reactivated rather than duplicated. |
+| `decision_messages` | decision_id, message_id, handled | Every decision that tried a message, in one place, so the UI shows the decision beside each message. A message that failed and was retried links to both decisions: the failed attempt with `handled = false`, the one that handled it with `handled = true` (even if it ended in a fallback, where the decision's outcome is `no_change`). **Partial unique index `(message_id) WHERE handled`**: a message is handled once, so it can never create a lead or ticket twice. A batched turn links several messages to one decision. |
+| `leads` | id, contact_id, program_id, full_name, email, phone, years_experience (numeric(3,1)), job_role, status (`active`/`withdrawn`), conversation_id, created_at, updated_at | **`UNIQUE(contact_id, program_id)`**, including withdrawn rows. A withdrawn lead is reactivated rather than duplicated. |
 | `tickets` | id, public_id (`TKT-1042` from a sequence), contact_id, conversation_id, decision_id, issue_index, category (`login`/`payment`/`recording`/`other`), summary, details, verified, claims_paid, program_id NULL, cohort NULL, status, created_at, updated_at | **`UNIQUE(decision_id, issue_index)`**: one message can hold two issues, and a turn can never write the same issue twice. Program and cohort are copied from the enrollment when known (one enrollment, or the one the user names). |
 | `nudges` | id, contact_id, program_id NULL, conversation_id, message_id, sent_at, answered_at, outcome (`pending`/`interested`/`declined`/`later`/`other`) | **Partial unique index `(contact_id) WHERE outcome = 'pending'`**. |
 
@@ -90,8 +90,9 @@ The rules in `CLAUDE.md` apply, plus:
   ("I paid but can't see recordings" is Recording).
 - **`program_change`:** `correction` or `additional`.
 - **Ticket match:** `new`, `same_as:<id>` or `unsure`, one per issue.
-- **Experience range** ("3–4 saal"): store the lower number, note it in the
-  decision.
+- **Experience** has one decimal: "1.5 years" → 1.5, "6 months" → 0.5,
+  "fresher" → 0. The validator rounds to one decimal. A range ("3–4 saal")
+  stores the lower number, noted in the decision.
 
 ## 4. Concurrency: two quick messages in one conversation
 
