@@ -46,3 +46,6 @@ next-env.d.ts
 
 # the brief stays local, only CLAUDE.md is committed
 /ASSIGNMENT.md
+
+# eval output: real model answers, kept local
+/eval/results/

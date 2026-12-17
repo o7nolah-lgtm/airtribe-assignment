@@ -80,7 +80,15 @@ describe("callStructured: the answer", () => {
     expect(r.raw).toBe('{"answer":"ok"}');
     expect(r.model).toBe("anthropic/claude-haiku-5.5-20261007");
     expect([r.tokensIn, r.tokensOut]).toEqual([1200, 150]);
+    expect(r.cost).toBe(0.000675);
     expect(r.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("cost is null when OpenRouter doesn't report it", async () => {
+    const answer = completion({ answer: "ok" });
+    answer.body.usage = { prompt_tokens: 10, completion_tokens: 5 } as typeof answer.body.usage;
+    const r = await call(fakeFetch(answer));
+    expect(r.cost).toBeNull();
   });
 
   it.each([
@@ -152,8 +160,8 @@ describe("callStructured: errors, told apart", () => {
 
 describe("checkKey and testModel ('Test & save')", () => {
   it("checks the key with GET /key", async () => {
-    const fetch = fakeFetch({ status: 200, body: { data: { label: "my key", limit_remaining: 4.5 } } });
-    expect(await checkKey(FAKE_KEY, fetch)).toEqual({ label: "my key", limitRemaining: 4.5 });
+    const fetch = fakeFetch({ status: 200, body: { data: { label: "my key", limit_remaining: 4.5, usage: 0.37 } } });
+    expect(await checkKey(FAKE_KEY, fetch)).toEqual({ label: "my key", limitRemaining: 4.5, usage: 0.37 });
     expect(fetch.calls[0]).toMatchObject({ url: "https://openrouter.ai/api/v1/key", method: "GET" });
   });
 

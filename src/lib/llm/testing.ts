@@ -48,7 +48,7 @@ export function completion(content: unknown, over: { finish_reason?: string; mod
           message: { role: "assistant", content: typeof content === "string" ? content : JSON.stringify(content) },
         },
       ],
-      usage: { prompt_tokens: 1200, completion_tokens: 150 },
+      usage: { prompt_tokens: 1200, completion_tokens: 150, cost: 0.000675 },
     },
   };
 }

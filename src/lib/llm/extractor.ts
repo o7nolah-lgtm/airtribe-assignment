@@ -26,6 +26,7 @@ export type ExtractionLog = {
   latencyMs: number | null;
   tokensIn: number | null;
   tokensOut: number | null;
+  cost: number | null; // USD
   raw: string | null; // redacted
   error: { kind: string; message: string } | null;
   verifier: VerifierReport;
@@ -66,6 +67,7 @@ export class OpenRouterExtractor implements Extractor {
       latencyMs: null,
       tokensIn: null,
       tokensOut: null,
+      cost: null,
       raw: null,
       error: null,
       verifier: { enabled: false, skipped: "not run", scores: [] },
@@ -85,7 +87,7 @@ export class OpenRouterExtractor implements Extractor {
         timeoutMs: CALLS.extraction.timeoutMs,
         fetch: this.fetchFn,
       });
-      Object.assign(log, { model: result.model, latencyMs: result.latencyMs, tokensIn: result.tokensIn, tokensOut: result.tokensOut, raw: result.raw });
+      Object.assign(log, { model: result.model, latencyMs: result.latencyMs, tokensIn: result.tokensIn, tokensOut: result.tokensOut, cost: result.cost, raw: result.raw });
       output = result.value;
     } catch (err) {
       const error = err instanceof LlmError ? err : new LlmError("upstream", "Unexpected error", { secrets: [req.key] });

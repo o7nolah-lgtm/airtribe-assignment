@@ -212,7 +212,7 @@ describe("OpenRouterExtractor (mocked OpenRouter)", () => {
     expect(r.understanding.details.accepted).toEqual({ email: "riya@example.com" });
     expect(r.understanding.details.unverified).toHaveLength(1);
     expect(r.language).toBe("Hinglish");
-    expect(r.log).toMatchObject({ promptVersion: "extract-v2", tokensIn: 1200, tokensOut: 150, error: null, verifier: { enabled: false } });
+    expect(r.log).toMatchObject({ promptVersion: "extract-v2", tokensIn: 1200, tokensOut: 150, cost: 0.000675, error: null, verifier: { enabled: false } });
     expect(r.log.raw).toBe(JSON.stringify(answer));
   });
 

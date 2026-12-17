@@ -8,6 +8,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval": "tsx eval/run.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",

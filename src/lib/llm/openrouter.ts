@@ -28,6 +28,7 @@ export type CallResult<T> = {
   latencyMs: number;
   tokensIn: number | null;
   tokensOut: number | null;
+  cost: number | null; //    USD, as OpenRouter reports it
 };
 
 // Strict JSON schema from the Zod schema, so the two can't drift apart.
@@ -86,18 +87,20 @@ export async function callStructured<T>(c: StructuredCall<T>): Promise<CallResul
     latencyMs: Math.round(performance.now() - started),
     tokensIn: parsed.data.usage?.prompt_tokens ?? null,
     tokensOut: parsed.data.usage?.completion_tokens ?? null,
+    cost: parsed.data.usage?.cost ?? null,
   };
 }
 
 // "Test & save" in the key popup, step 1: is the key valid? GET /key.
-export async function checkKey(key: string, fetchFn?: FetchLike): Promise<{ label: string | null; limitRemaining: number | null }> {
+export async function checkKey(key: string, fetchFn?: FetchLike): Promise<{ label: string | null; limitRemaining: number | null; usage: number | null }> {
   if (!key) throw new LlmError("no_key", "No OpenRouter key");
   const res = await send(fetchFn, `${OPENROUTER_BASE_URL}/key`, key, CALLS.keyCheck.timeoutMs, { method: "GET" });
   const text = await readText(res, key);
   if (!res.ok) throw httpError(res.status, text, key);
   const data = keyShape.safeParse(parseJson(text));
   if (!data.success) throw new LlmError("bad_output", "Unexpected answer from /key", { secrets: [key] });
-  return { label: data.data.data.label ?? null, limitRemaining: data.data.data.limit_remaining ?? null };
+  const d = data.data.data;
+  return { label: d.label ?? null, limitRemaining: d.limit_remaining ?? null, usage: d.usage ?? null };
 }
 
 // "Test & save", step 2: one tiny structured-output call to the chosen model.
@@ -177,7 +180,9 @@ const completionShape = z.object({
   choices: z
     .array(z.object({ finish_reason: z.string().nullish(), message: z.object({ content: z.string().nullish() }) }))
     .min(1),
-  usage: z.object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional() }).nullish(),
+  usage: z
+    .object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional(), cost: z.number().optional() })
+    .nullish(),
 });
 
 const errorShape = z.object({
@@ -185,5 +190,5 @@ const errorShape = z.object({
 });
 
 const keyShape = z.object({
-  data: z.object({ label: z.string().nullish(), limit_remaining: z.number().nullish() }),
+  data: z.object({ label: z.string().nullish(), limit_remaining: z.number().nullish(), usage: z.number().nullish() }),
 });
