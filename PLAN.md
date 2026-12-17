@@ -10,9 +10,9 @@ brief; this file holds the design decisions and build order.
 | `programs` | id, slug, name, description, active | `UNIQUE(slug)`. `description` is a short generic text the bot may quote. No fees or dates. |
 | `contacts` | id, phone (E.164), name, email, job_role, years_experience (numeric(3,1)), interested_program_id, not_interested_at, created_at, updated_at | `UNIQUE(phone)`. Partial lead details live here so later conversations and nudges reuse them. Created with `INSERT … ON CONFLICT (phone) DO UPDATE … RETURNING`. Phone normalised with libphonenumber, default region IN. |
 | `enrollments` | contact_id, program_id, cohort | `UNIQUE(contact_id, program_id)`. "Enrolled" means a row exists. |
-| `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §3. |
+| `conversations` | id, contact_id, origin (`inbound`/`nudge`), active_flow (`none`/`lead`/`ticket`), pending_question jsonb, focus_lead_id, lease_token, lease_until, created_at, last_message_at | `focus_lead_id` is the lead being discussed, used for corrections. Lease: §4. |
 | `messages` | id (bigint identity), conversation_id, role (`user`/`bot`), body, client_message_id, status, decision_id (bot replies only), created_at | `UNIQUE(conversation_id, client_message_id)`. Ordered by `id`, not a per-conversation seq. User status: `pending`/`processed`/`failed`. Bot status: `template`/`final`. |
-| `bot_decisions` | id, conversation_id, intents, extracted jsonb, rejected jsonb (field, value, reason), actions jsonb, rules_fired, outcome (`applied`/`no_change`/`failed`), model, prompt_version, latency_ms, tokens_in/out, raw_output, error, extraction_fallback, reply_fallback, created_at | One row per turn, **every** turn, including fallbacks, key errors and turns that save nothing. |
+| `bot_decisions` | id, conversation_id, intents, extracted jsonb, rejected jsonb (field, value, reason), actions jsonb, rules_fired, outcome (`applied`/`no_change`/`failed`), model, prompt_version, latency_ms, tokens_in/out, raw_output, error, extraction_fallback, reply_fallback, verifier jsonb (step 4: on/off, model, score per value, latency, skipped reason), created_at | One row per turn, **every** turn, including fallbacks, key errors and turns that save nothing. |
 | `decision_messages` | decision_id, message_id, handled | Every decision that tried a message, in one place, so the UI shows the decision beside each message. A message that failed and was retried links to both decisions: the failed attempt with `handled = false`, the one that handled it with `handled = true` (even if it ended in a fallback, where the decision's outcome is `no_change`). **Partial unique index `(message_id) WHERE handled`**: a message is handled once, so it can never create a lead or ticket twice. A batched turn links several messages to one decision. |
 | `leads` | id, contact_id, program_id, full_name, email, phone, years_experience (numeric(3,1)), job_role, status (`active`/`withdrawn`), conversation_id, created_at, updated_at | **`UNIQUE(contact_id, program_id)`**, including withdrawn rows. A withdrawn lead is reactivated rather than duplicated. |
 | `tickets` | id, public_id (`TKT-1042` from a sequence), contact_id, conversation_id, decision_id, issue_index, category (`login`/`payment`/`recording`/`other`), summary, details, verified, claims_paid, program_id NULL, cohort NULL, status, created_at, updated_at | **`UNIQUE(decision_id, issue_index)`**: one message can hold two issues, and a turn can never write the same issue twice. Program and cohort are copied from the enrollment when known (one enrollment, or the one the user names). |
@@ -41,6 +41,10 @@ Precedence (each has a test):
 | 1 | Extraction failed, timed out or failed Zod | `FALLBACK_STAY`: repeat the last question | Decision only |
 | 2 | Lead intent (or in lead flow), fields missing | `ASK_MISSING`: next 1–2 of name → program → email → experience → role | Valid fields on contact; rejected ones in the decision |
 | 3 | Program unclear or not in the list | `ASK_PROGRAM` with the options | Nothing |
+| 3a | Unverified values (§3), including every experience value | Saved like verified ones and **echoed back in the same reply** that asks the next question: "Got it, riya@gmail.com. Which program are you interested in?" No extra question, no waiting for a "yes". Verified values are not echoed; the lead recap shows them | Values on contact; status per value in the decision |
+| 3b | User says an echoed value is wrong and gives the right one | Later corrections replace earlier values (existing rule); echo the new one | Corrected value on contact (and on the lead if one exists) |
+| 3c | User says an echoed value is wrong but gives no new value | Clear that field and ask for it again | Field cleared on contact |
+| 3d | Value rejected by the verifier (score < 0.1) | Not saved; ask for that detail again, as for any rejected value | Nothing; score in the decision |
 | 4 | All 6 valid, no lead for (contact, program) | `CREATE_LEAD`; recap rendered by code | Lead (or reactivate a withdrawn one), `focus_lead_id`, flow → none |
 | 5 | Lead exists, user corrects a field | `UPDATE_LEAD` on `focus_lead_id` (else the lead for the program discussed) | Lead, contact |
 | 6 | Lead exists, nothing new | `ALREADY_LEAD` | Nothing |
@@ -84,15 +88,101 @@ Precedence (each has a test):
 The rules in `CLAUDE.md` apply, plus:
 - **Batched turns:** the quote check runs against the combined text. The LLM
   is told the order, and later values win. Cap: 5 messages or 4000 characters.
+- **Value vs. quote:** literal comparison only, no word lists, translation
+  or unit conversion. Two questions, in this order:
+  1. **Can code prove the value wrong?** Then it's **rejected** ("mismatch")
+     and asked again.
+     - Email: the message has typed addresses (anything `x@y`, an incomplete
+       one included) and the value isn't one of them. Typed `riya@gmail.com`,
+       LLM says `priya@gmail.com` → rejected. Nothing typed (spoken email) →
+       can't prove anything.
+     - Experience: the quote has digits and the value uses a number that
+       isn't among them ("3 years" → 5), or is 0 when the quote has no 0.
+       No digits ("teen saal", other scripts) → can't prove anything.
+     - Known false reject: a message that types one address and speaks
+       another ("old one riya@x.com, new one riya at y dot com") rejects
+       the spoken one. The bot asks again; typing it fixes it.
+  2. **Can code tie it to the quote?** Then it's **verified**, else
+     **unverified**. Name: the value appears in the quote as whole words.
+     Role: every word of the value is in the quote, in any order. Email: the
+     address appears in the quote as typed. Program: the value is in the
+     quote, or the quote names the same program (program aliases).
+     **Experience is never verified**: code can't read the unit, so the 6
+     in "6 months" proves nothing about "6 years". The one exception is a
+     "yes" to the bot asking about that exact value.
+  - Word lists kept elsewhere: filler words (CLAUDE.md requires rejecting
+    "ok"/"yes" as a name or role) and program aliases.
+- **Three outcomes per detail:**
+  - **rejected:** the quote isn't in the message, the value is invalid
+    (format, range, filler, program), or code proves it wrong (above).
+    Asked again.
+  - **unverified:** the quote is in the message, the value is valid and
+    code can't prove it wrong, but can't tie it to the quote either. Typical:
+    every experience value, Hindi, Tamil or Marathi script,
+    transliterations, spoken emails, "dev" for "Developer". **Saved straight
+    away and counts toward the six lead fields**, but must be echoed back in
+    the same reply as the next question (§2 row 3a), so a wrong value costs
+    one correction, not an extra round trip for every value. The lead
+    confirmation repeats every detail, which is a second chance. The
+    optional verifier (§3a) can turn it into rejected before it's saved.
+  - **verified:** saved directly, never sent to the verifier, **not
+    echoed** (repeating five clearly typed details back sounds robotic). The
+    lead recap still shows it.
+  - **Code renders the echo** of unverified values (like ticket IDs and the
+    lead recap), so the LLM can't drop or reword it.
+  - Measured on the 50-case Jev set (whole message as quote): right values
+    0 rejected, 24 unverified, 1 verified; wrong values 0 rejected, 25
+    unverified (none of the 50 has digits or a typed `@`, so code can't
+    prove any of them wrong; the echo and the verifier have to). On 16
+    digit / typed-`@` variants of the same cases: right 0 rejected, 5
+    unverified, 2 verified; wrong 7 rejected, 2 unverified (both "6
+    months" → 6 years, echoed).
 - **Confirmation exception:** `source: "confirmation"` is allowed only when
   `pending_question` asked to confirm that exact field and value.
+  Unverified values don't use it (they're saved and echoed, not asked).
 - **`claims_paid`** is a separate boolean. The category stays the real problem
   ("I paid but can't see recordings" is Recording).
 - **`program_change`:** `correction` or `additional`.
 - **Ticket match:** `new`, `same_as:<id>` or `unsure`, one per issue.
-- **Experience** has one decimal: "1.5 years" → 1.5, "6 months" → 0.5,
-  "fresher" → 0. The validator rounds to one decimal. A range ("3–4 saal")
-  stores the lower number, noted in the decision.
+- **Experience:** the LLM returns `{ years, months }` (null or missing is
+  0), never a converted total; code adds them up and rounds to one decimal:
+  "1 year 6 months" → `{1, 6}` → 1.5, "6 months" → `{0, 6}` → 0.5, "18
+  months" → 1.5, "fresher" → `{0, 0}`. A range ("3–4 saal") is
+  `{ min, max }` of two of those; the lower end is stored, noted in the
+  decision. The prompt (step 4) must say not to convert: `{ years: 0.5 }`
+  from "6 months" fails the digit check (0.5 isn't written) and is asked
+  again. The eval (step 5) counts how often that happens.
+
+## 3a. Optional verifier for unverified values (Jev)
+
+Built in step 4, kept or dropped after step 5. Not built yet.
+
+- **What:** `typesafe/jev-1.14` through OpenRouter's `/api/alpha/decisions`,
+  asked per value: "does the message support this value as the user's
+  <field>?" It returns a probability.
+- **Behind an interface** (`ValueVerifier`), with an on/off switch, model,
+  endpoint, threshold and timeout in config.
+- **Input:** only unverified values. Verified values are never sent.
+- **One call per turn**, with one question per unverified value.
+- **Decision:** score < 0.1 → rejected: not saved, ask again. Anything
+  else stays unverified: saved and echoed back (§2 row 3a). It never creates
+  or changes a value; it can only reject one.
+- **Same OpenRouter key** as the main LLM. Timeout 2 s (measured: median
+  0.32 s, slowest 10% about 0.69 s, slowest 1.67 s).
+- **Failure is invisible to the user:** timeout, any HTTP error, no credits,
+  malformed answer or switched off → carry on as if it weren't there (values
+  stay unverified). A verifier error never marks a message failed and never
+  changes the flow. The endpoint is alpha, so expect it to change.
+- **Logged** in `bot_decisions.verifier`: on/off, model, score and latency
+  per value, and the reason when skipped.
+- **Runs after extraction and validation, before the transaction**, like
+  every LLM call (no transaction open).
+- **Measured** (your run, 50 cases: English, Hinglish, Hindi, Tamil,
+  Marathi): at 0.1 it caught 23/25 wrong values and flagged 0/25 right ones.
+  Both misses were Hinglish ("acme me dev hu" → "Senior Engineering Manager
+  at Acme", p 0.20; "chhe mahine" → 6 years, p 0.44); the code check catches
+  both. The margin is thin: a right Hinglish value ("teen saal" → 3) scored
+  0.27, so the threshold must not drift up to 0.3.
 
 ## 4. Concurrency: two quick messages in one conversation
 
@@ -107,6 +197,7 @@ loop:
   up to 3 turns:
     load pending user messages by id (cap 5 / 4000 chars)
     LLM extraction                                (no transaction open)
+    validate; verifier on unverified values       (optional, no transaction open)
     TX: lock conversation, check lease_token = $t (fence)
         lock contact FOR UPDATE                   (order: conversation → contact)
         re-read state, decide(), write changes
@@ -127,7 +218,8 @@ loop:
   the statement sees data from when it started but takes the row lock later.
 - **Polling backstop:** the poll endpoint starts processing when it sees
   pending messages and a free or expired lease. It uses the poller's key.
-- **Timeouts:** extraction 20s + reply 10s, which is well under the lease.
+- **Timeouts:** extraction 20s + verifier 2s + reply 10s, which is well
+  under the lease.
   `maxDuration` is set. Lease times use the DB clock.
 - **Failed messages:**
   - Key errors (401, 402, 403 model access, 429) mark the messages `failed`
@@ -162,10 +254,10 @@ push.
 |---|---|---|
 | 0 | Scaffold: Next.js, strict TS, Tailwind, Vitest, ESLint, Postgres in docker-compose, `.gitignore`, `.env.example` | `tsc`, `eslint`, `vitest`, `next build`, DB reachable |
 | 1 | Drizzle schema, migrations, seed (fake people; programs with descriptions) | Constraint tests: duplicate lead, second pending nudge, reused client message ID, duplicate `(decision_id, issue_index)`; two issues in one turn allowed |
-| 2 | Field validators and quote check | Table-driven unit tests (Hinglish, "riya at gmail dot com", filler, ranges) |
+| 2 | Field validators, quote check, literal value-vs-quote check; three outcomes (rejected / unverified / verified); "mismatch" rejection for a non-typed email or wrong digits; experience as years + months | Table-driven unit tests (Hinglish, Hindi/Tamil/Marathi script, "riya at gmail dot com", filler, ranges, typed vs. returned email, digits vs. returned years) |
 | 3 | `decide()` | One test per row of §2, plus precedence and combined cases |
-| 4 | LLM layer: OpenRouter client, extractor prompt, reply writer, templates, classifier interface | Mocked fetch for each error type and malformed output |
-| 5 | **Eval script** (25 messages) | You run it with your key; I report intent and extraction accuracy |
+| 4 | LLM layer: OpenRouter client, extractor prompt, reply writer, templates, classifier interface. **Optional verifier (§3a)** behind `ValueVerifier`, off/on in config; `bot_decisions.verifier` migration | Mocked fetch for each error type and malformed output. Verifier: score < 0.1 rejects; ≥ 0.1 stays unverified; timeout, 402, 429, 5xx, bad JSON and switched off all leave values unverified and the turn unaffected; it can never add or change a value; one call per turn |
+| 5 | **Eval script**: 25–30 main messages plus extra Hinglish (and Hindi, Tamil, Marathi) cases | You run it with your key, **verifier on and off**. I report intent and extraction accuracy, how many values end up verified / unverified / rejected, and for the verifier: wrong values from *our main LLM* it caught, right values it rejected, latency, cost. **It stays only if it catches mistakes our main LLM really makes.** |
 | 6 | Message pipeline (§4) | Integration tests with a fake classifier that adds delays. **R1 stress test is written first and shown failing against the old single-statement release** (polling disabled), then fixed. Also: crash after commit still leaves a reply; an expired lease can't commit; one lead from two conversations; failed then new message processed in order; reply to a nudge from another chat closes it as `other`; parallel nudges create one |
 | 7 | **Stop:** design proposal from `design/` | You review |
 | 8 | Chat screen, decision panel, BYOK popup, no-key state | Playwright smoke test, **stop for review** |
