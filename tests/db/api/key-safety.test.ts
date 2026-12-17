@@ -78,7 +78,7 @@ async function expectKeyNowhere(responses: string[]) {
 
 function realApi(mode: () => Mode) {
   const openRouter = fakeOpenRouter(mode);
-  const api = apiFor(db, new OpenRouterExtractor(undefined, openRouter.fetchFn), {
+  const api = apiFor(db, new OpenRouterExtractor(openRouter.fetchFn), {
     writeReply: (req) => writeReply({ ...req, fetch: openRouter.fetchFn }),
   });
   return { api, sent: openRouter.sent };

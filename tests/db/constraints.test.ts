@@ -365,17 +365,3 @@ describe("bot_decisions: served model and reply log (step 6)", () => {
     expect([row!.servedModel, row!.replyLog]).toEqual(["z-ai/glm-5.3", replyLog]);
   });
 });
-
-describe("bot_decisions.verifier (step 4)", () => {
-  it("stores the verifier report, and is null when it didn't run", async () => {
-    const contact = await makeContact(db);
-    const conv = await makeConversation(db, contact.id);
-    const decision = await makeDecision(db, conv.id);
-    expect(decision.verifier).toBeNull();
-
-    const report = { enabled: true, model: "typesafe/jev-1.14", latencyMs: 312, scores: [{ field: "email", score: 0.02, rejected: true }] };
-    await db.update(botDecisions).set({ verifier: report }).where(eq(botDecisions.id, decision.id));
-    const [row] = await db.select().from(botDecisions).where(eq(botDecisions.id, decision.id));
-    expect(row!.verifier).toEqual(report);
-  });
-});

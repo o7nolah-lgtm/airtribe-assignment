@@ -4,7 +4,6 @@ import type { ProgramRef } from "../validation/types";
 import { buildExtractionUserMessage, EXTRACTION_SYSTEM_PROMPT, type ExtractionInput, type ExtractionOutput } from "./extraction-prompt";
 import { OpenRouterExtractor, toUnderstanding, type ExtractRequest } from "./extractor";
 import { completion, FAKE_KEY, fakeFetch } from "./testing";
-import { JevVerifier } from "./verifier";
 
 const PM: ProgramRef = { id: "p-pm", slug: "product-management", name: "Product Management", active: true };
 const DA: ProgramRef = { id: "p-da", slug: "data-analytics", name: "Data Analytics", active: true };
@@ -206,29 +205,29 @@ describe("OpenRouterExtractor (mocked OpenRouter)", () => {
   const answer = output({ language: "Hinglish", intents: ["lead_interest"] }, { email: said("riya@example.com", "riya at example dot com") });
 
   it("understood: the Understanding, the language and the log", async () => {
-    const r = await new OpenRouterExtractor(undefined, fakeFetch(completion(answer))).extract(req);
+    const r = await new OpenRouterExtractor(fakeFetch(completion(answer))).extract(req);
     expect(r.kind).toBe("understood");
     if (r.kind !== "understood") return;
     expect(r.understanding.details.accepted).toEqual({ email: "riya@example.com" });
     expect(r.understanding.details.unverified).toHaveLength(1);
     expect(r.language).toBe("Hinglish");
-    expect(r.log).toMatchObject({ promptVersion: "extract-v2", tokensIn: 1200, tokensOut: 150, cost: 0.000675, error: null, verifier: { enabled: false } });
+    expect(r.log).toMatchObject({ promptVersion: "extract-v2", tokensIn: 1200, tokensOut: 150, cost: 0.000675, error: null });
     expect(r.log.raw).toBe(JSON.stringify(answer));
   });
 
   it("logs the model from our list, and separately the one OpenRouter says served it", async () => {
-    const r = await new OpenRouterExtractor(undefined, fakeFetch(completion(answer, { model: "anthropic/claude-haiku-5.5-20261007" }))).extract(req);
+    const r = await new OpenRouterExtractor(fakeFetch(completion(answer, { model: "anthropic/claude-haiku-5.5-20261007" }))).extract(req);
     expect(r.log).toMatchObject({ model: "anthropic/claude-haiku-5.5", servedModel: "anthropic/claude-haiku-5.5-20261007" });
   });
 
   it("a failed call still logs the model used, with no served model", async () => {
-    const r = await new OpenRouterExtractor(undefined, fakeFetch({ status: 503, body: { error: { code: 503, message: "down" } } })).extract(req);
+    const r = await new OpenRouterExtractor(fakeFetch({ status: 503, body: { error: { code: 503, message: "down" } } })).extract(req);
     expect(r.log).toMatchObject({ model: "anthropic/claude-haiku-5.5", servedModel: null });
   });
 
   it("sends the system prompt and the built user message", async () => {
     const fetch = fakeFetch(completion(answer));
-    await new OpenRouterExtractor(undefined, fetch).extract(req);
+    await new OpenRouterExtractor(fetch).extract(req);
     const body = fetch.calls[0]!.body as { messages: { role: string; content: string }[]; max_tokens: number };
     expect(body.messages[0]).toEqual({ role: "system", content: EXTRACTION_SYSTEM_PROMPT });
     expect(body.messages[1]!.content).toContain("[1] mera email riya at example dot com hai");
@@ -240,24 +239,14 @@ describe("OpenRouterExtractor (mocked OpenRouter)", () => {
     ["a timeout-like 408", { status: 408, body: {} }],
     ["a 5xx", { status: 503, body: {} }],
   ])("%s → failed, so decide() stays in the flow", async (_case, a) => {
-    const r = await new OpenRouterExtractor(undefined, fakeFetch(a)).extract(req);
+    const r = await new OpenRouterExtractor(fakeFetch(a)).extract(req);
     expect(r.kind).toBe("failed");
     if (r.kind === "failed") expect(r.understanding.ok).toBe(false);
   });
 
   it.each([[401], [402], [403], [429]])("HTTP %i → key_error, so the message is marked failed", async (status) => {
-    const r = await new OpenRouterExtractor(undefined, fakeFetch({ status, body: {} })).extract(req);
+    const r = await new OpenRouterExtractor(fakeFetch({ status, body: {} })).extract(req);
     expect(r.kind).toBe("key_error");
     expect(r.log.error).not.toBeNull();
-  });
-
-  it("with the verifier on, a value it scores below 0.1 is rejected before decide() sees it", async () => {
-    const fetch = fakeFetch(completion(answer), { status: 200, body: { answers: { v0: { noul: 0.02 } } } });
-    const verifier = new JevVerifier({ enabled: true, model: "typesafe/jev-1.14", url: "https://openrouter.ai/api/alpha/decisions", threshold: 0.1, timeoutMs: 2000 }, fetch);
-    const r = await new OpenRouterExtractor(verifier, fetch).extract(req);
-    if (r.kind !== "understood") throw new Error(r.kind);
-    expect(r.understanding.details.accepted).toEqual({});
-    expect(r.understanding.details.rejected).toEqual([{ field: "email", value: "riya@example.com", reason: "verifier_rejected" }]);
-    expect(r.log.verifier.scores).toEqual([{ field: "email", value: "riya@example.com", score: 0.02, rejected: true }]);
   });
 });

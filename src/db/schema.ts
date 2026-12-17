@@ -185,9 +185,6 @@ export const botDecisions = pgTable(
     error: text("error"),
     extractionFallback: boolean("extraction_fallback").notNull().default(false),
     replyFallback: boolean("reply_fallback").notNull().default(false),
-    // The optional verifier (PLAN.md §3a): on/off, model, score and latency
-    // per value, or why it was skipped. Null when it didn't run.
-    verifier: jsonb("verifier"),
     // The reply writer: model, served model, latency, tokens, and why the
     // template was used, if it was. Null until the reply step runs.
     replyLog: jsonb("reply_log"),

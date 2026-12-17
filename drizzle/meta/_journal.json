@@ -29,6 +29,13 @@
       "when": 1797522306508,
       "tag": "0003_decision_served_model_reply_log",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797525089951,
+      "tag": "0004_drop_decision_verifier",
+      "breakpoints": true
     }
   ]
 }

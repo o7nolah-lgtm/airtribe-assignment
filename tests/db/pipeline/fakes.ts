@@ -11,7 +11,6 @@ export const MODEL = "anthropic/claude-haiku-5.5";
 
 const log = (): ExtractionLog => ({
   model: MODEL, servedModel: MODEL, promptVersion: "fake", latencyMs: 1, tokensIn: 1, tokensOut: 1, cost: 0, raw: "{}", error: null,
-  verifier: { enabled: false, skipped: "off", scores: [] },
 });
 
 export class FakeExtractor implements Extractor {

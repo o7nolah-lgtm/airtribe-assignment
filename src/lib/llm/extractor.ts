@@ -1,5 +1,5 @@
 // Turns one turn's messages into an Understanding for decide(): the LLM call,
-// then Zod, then the step 2 checks, then (optionally) the verifier.
+// then Zod, then the step 2 checks.
 // Kept behind the Extractor interface so the classifier can be swapped.
 
 import type { TicketRow, Understanding } from "../decide/types";
@@ -17,7 +17,6 @@ import {
   type ExtractionOutput,
 } from "./extraction-prompt";
 import { callStructured, type FetchLike } from "./openrouter";
-import { applyVerifier, disabledVerifier, type ValueVerifier, type VerifierReport } from "./verifier";
 
 // What goes into bot_decisions for the extraction call.
 export type ExtractionLog = {
@@ -30,7 +29,6 @@ export type ExtractionLog = {
   cost: number | null; // USD
   raw: string | null; // redacted
   error: { kind: string; message: string } | null;
-  verifier: VerifierReport;
 };
 
 export type ExtractOutcome =
@@ -57,7 +55,6 @@ export interface Extractor {
 
 export class OpenRouterExtractor implements Extractor {
   constructor(
-    private readonly verifier: ValueVerifier = disabledVerifier,
     private readonly fetchFn?: FetchLike,
   ) {}
 
@@ -72,7 +69,6 @@ export class OpenRouterExtractor implements Extractor {
       cost: null,
       raw: null,
       error: null,
-      verifier: { enabled: false, skipped: "not run", scores: [] },
     };
     let output: ExtractionOutput;
     try {
@@ -100,15 +96,6 @@ export class OpenRouterExtractor implements Extractor {
     }
 
     const understanding = toUnderstanding(output, req);
-    // The verifier may only move unverified values to rejected.
-    const report = await this.verifier.verify({
-      key: req.key,
-      message: req.messageText,
-      values: understanding.details.unverified,
-      programs: req.programs,
-    });
-    log.verifier = report;
-    understanding.details = applyVerifier(understanding.details, report);
     return { kind: "understood", understanding, language: output.language || "English", log };
   }
 }

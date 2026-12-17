@@ -45,6 +45,29 @@ migrate and seed).
 | +919990000014 | Sana Qureshi | Opted out: can never be nudged |
 | +919990000015 | Imran Sheikh | Already has a complete PM lead |
 
+## Decisions from the eval
+
+### The Jev verifier: tried, measured, dropped
+
+Code can't tie every extracted value to the user's words (Hindi script,
+spoken emails, "teen saal"). Those values are saved and echoed back so the
+user can correct them. We also tried a second model,
+`typesafe/jev-1.14` (OpenRouter's `/api/alpha/decisions`), asked per value:
+"does the message support this value?" A score below 0.1 rejected the value.
+
+The rule, set before measuring: **it stays only if it catches mistakes our
+main model really makes.**
+
+| Test | What it caught | What it got wrong | Speed |
+|---|---|---|---|
+| 50 hand-made cases, half with a deliberately wrong value | 23 of 25 wrong values | 0 of 25 right values flagged | median 0.32 s |
+| The eval: 67 real turns, Claude Haiku 5.5 extracting | **0** mistakes (Haiku made none it could catch) | **1 right value rejected**: "teen" → 3 years, p 0.04 | p50 0.32 s, p90 0.36 s |
+
+On made-up mistakes it looked good. On the mistakes our main model actually
+makes, it caught nothing and cost a right answer, so it was removed (code,
+config and the `bot_decisions.verifier` column, migration 0004). The echo of
+unverified values stays: that is what catches a wrong value now.
+
 ## Known limitations
 
 - **Fallback replies are English only.** The LLM writes each reply in the

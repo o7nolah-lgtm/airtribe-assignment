@@ -7,8 +7,7 @@ import type { LeadField, ProgramRef } from "./types";
 // Can code tie the value the LLM extracted to its own quote?
 //
 //   true  → verified: saved, no further check
-//   false → unverified: still saved, but echoed back to the user and, if the
-//           verifier is on, sent to it (PLAN.md §3, §3a)
+//   false → unverified: still saved, but echoed back to the user (PLAN.md §3)
 //
 // Only called for values that are already valid, whose quote is in the
 // message and that contradicts() didn't reject. Comparison is literal: no word

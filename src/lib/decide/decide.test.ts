@@ -232,15 +232,6 @@ describe("row 3c: an echoed value is wrong, no new value given", () => {
   });
 });
 
-describe("row 3d: the verifier rejected a value", () => {
-  it("doesn't save it and asks for it again", () => {
-    const rejected = [{ field: "email" as const, value: "priya@example.com", reason: "verifier_rejected" as const }];
-    const d = run(said({ rejected }), riya({ email: null }), inLeadFlow(["email"]));
-    expect(d.contact.set).toEqual({});
-    expect(action(d, "ASK_MISSING")).toEqual({ type: "ASK_MISSING", fields: ["email"], rejected, explain: [] });
-  });
-});
-
 describe("row 4: all six valid, no lead yet", () => {
   it("creates the lead with the phone from the contact, then leaves the lead flow", () => {
     const d = run(said({ accepted: { jobRole: "Analyst at Acme" } }), riya({ jobRole: null, interestedProgramId: PM.id }), inLeadFlow(["jobRole"]));

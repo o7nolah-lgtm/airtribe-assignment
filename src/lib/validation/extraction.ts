@@ -46,7 +46,7 @@ export type RejectedDetail = {
 };
 
 // A saved value that code couldn't tie to its quote. It must be echoed back
-// to the user, and is what the optional verifier checks (PLAN.md §3, §3a).
+// to the user (PLAN.md §3).
 export type UnverifiedDetail = {
   field: LeadField;
   value: unknown; // the normalised value, as saved

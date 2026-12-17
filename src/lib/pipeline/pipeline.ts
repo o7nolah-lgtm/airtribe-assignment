@@ -319,5 +319,4 @@ const logColumns = (log: ExtractionLog) => ({
   tokensIn: log.tokensIn,
   tokensOut: log.tokensOut,
   rawOutput: log.raw,
-  verifier: log.verifier.enabled || log.verifier.scores.length > 0 ? log.verifier : null,
 });

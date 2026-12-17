@@ -14,8 +14,7 @@ export type RejectReason =
   | "out_of_range"
   | "is_program" // a program name given as a person's name
   | "ambiguous_program"
-  | "unknown_program"
-  | "verifier_rejected"; // the optional verifier (PLAN.md §3a) scored it below 0.1
+  | "unknown_program";
 
 export type Flag =
   | "single_word" // name has one word: decide() may ask once for a surname
