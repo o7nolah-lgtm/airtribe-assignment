@@ -21,7 +21,8 @@ import { applyVerifier, disabledVerifier, type ValueVerifier, type VerifierRepor
 
 // What goes into bot_decisions for the extraction call.
 export type ExtractionLog = {
-  model: string;
+  model: string; //              the model from our list that was asked
+  servedModel: string | null; // what OpenRouter says answered, if it did
   promptVersion: string;
   latencyMs: number | null;
   tokensIn: number | null;
@@ -63,6 +64,7 @@ export class OpenRouterExtractor implements Extractor {
   async extract(req: ExtractRequest): Promise<ExtractOutcome> {
     const log: ExtractionLog = {
       model: req.model,
+      servedModel: null,
       promptVersion: PROMPT_VERSIONS.extraction,
       latencyMs: null,
       tokensIn: null,
@@ -87,7 +89,7 @@ export class OpenRouterExtractor implements Extractor {
         timeoutMs: CALLS.extraction.timeoutMs,
         fetch: this.fetchFn,
       });
-      Object.assign(log, { model: result.model, latencyMs: result.latencyMs, tokensIn: result.tokensIn, tokensOut: result.tokensOut, cost: result.cost, raw: result.raw });
+      Object.assign(log, { servedModel: result.model, latencyMs: result.latencyMs, tokensIn: result.tokensIn, tokensOut: result.tokensOut, cost: result.cost, raw: result.raw });
       output = result.value;
     } catch (err) {
       const error = err instanceof LlmError ? err : new LlmError("upstream", "Unexpected error", { secrets: [req.key] });

@@ -145,7 +145,7 @@ export type Action =
   | { type: "DECLINE_NUDGE" } //                                        row 22
   | { type: "ACK_LATER" } //                                            row 23
   | { type: "DEFER_TO_TEAM"; topic: "pricing" | "course" } //          rows 25, 25a
-  | { type: "STEER" } //                                                row 26
+  | { type: "STEER"; reask: boolean } //  rows 26, 26a: reask = ask the pending question again
   | { type: "TICKET_STATUS"; ticketIds: string[] }; //                  row 27
 
 export type ActionType = Action["type"];

@@ -22,7 +22,7 @@ export const CALLS = {
   keyCheck: { timeoutMs: 10_000, maxTokens: 20 },
 } as const;
 
-export const PROMPT_VERSIONS = { extraction: "extract-v2", reply: "reply-v1" } as const;
+export const PROMPT_VERSIONS = { extraction: "extract-v2", reply: "reply-v2" } as const;
 
 // The optional verifier for unverified values (PLAN.md §3a). Off unless
 // JEV_VERIFIER=on. It only ever rejects a value; it never adds or changes one.

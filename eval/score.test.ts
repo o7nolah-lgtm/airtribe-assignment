@@ -42,7 +42,7 @@ describe("the eval cases", () => {
 
   it("covers the kinds asked for", () => {
     const tags = new Set(CASES.flatMap((c) => c.tags));
-    for (const t of ["mixed", "correction", "refusal", "vague", "refund", "injection", "multi-turn", "nudge"]) expect(tags, t).toContain(t);
+    for (const t of ["mixed", "correction", "refusal", "vague", "refund", "injection", "multi-turn", "nudge", "off-topic", "rude"]) expect(tags, t).toContain(t);
     expect(CASES.filter((c) => c.turns.length > 1).length).toBeGreaterThanOrEqual(3);
   });
 
@@ -110,6 +110,15 @@ describe("scoreTurn", () => {
   it("a missing expected intent, or one that isn't allowed, is wrong", () => {
     expect(failing(score({ ...expectFull, mayIntents: [] }, user, full))).toEqual(["intents"]);
     expect(failing(score(expectFull, user, { ...full, intents: ["greeting"] }))).toEqual(["intents"]);
+  });
+
+  it("oneOfIntents: at least one of them must be there", () => {
+    const want: Expect = { intents: [], oneOfIntents: ["program_question", "lead_interest"], mayIntents: ["greeting"] };
+    const u = "which course suits me?";
+    expect(score(want, u, output({ intents: ["program_question"] })).ok).toBe(true);
+    expect(score(want, u, output({ intents: ["lead_interest", "program_question"] })).ok).toBe(true);
+    expect(failing(score(want, u, output({ intents: ["greeting"] })))).toEqual(["intents"]);
+    expect(failing(score(want, u, output({ intents: ["off_topic"] })))).toEqual(["intents"]);
   });
 
   it("a detail that wasn't expected is 'invented'", () => {

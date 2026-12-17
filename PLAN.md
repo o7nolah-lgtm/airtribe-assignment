@@ -71,6 +71,8 @@ Precedence (each has a test):
 | 25 | Fees, dates, discounts | `DEFER_TO_TEAM`, continue the flow | Nothing |
 | 25a | A learner asks about their own course ("when's my next session?") | Enrolled: `DEFER_TO_TEAM` (course): the team will help. Not enrolled: `NOT_ENROLLED`. Never steered back to courses | Nothing |
 | 26 | Off-topic, greeting | `STEER` | Nothing |
+| 26a | Only off-topic (perhaps with a greeting, nothing else) while we wait on a question | `STEER` and ask exactly that question again; nothing else changes. Not for a clarifying question: that issue is filed (one question only) | Nothing |
+| 26b | Called off-topic but names one of our programs and reports no problem ("is PM good for a fresher?") | Read as a program question | As a program question |
 | 27 | Asks about an existing ticket | `TICKET_STATUS` | Nothing |
 
 - **Withdrawn leads are invisible to every rule.**
@@ -233,6 +235,17 @@ Built in step 4, kept or dropped after step 5. Not built yet.
   once, nothing unknown, no ticket id or email written by the model, then
   fills the slots. Any failure or broken rule → the draft itself, filled
   (the template). Templates are English only.
+- **Reply guardrails (code):** the reworded reply may be at most 1.6× the
+  draft plus 40 characters, and may not contain a link, price, percentage,
+  date (month or weekday) or number (in any script) that the draft doesn't
+  have. A failure uses the template and logs the reason. Off-topic-only turns
+  send the writer the language and the draft, never the user's message.
+- **Model choice (backend):** each request names the model in a header; only
+  ids in our list are accepted, an unknown one is refused
+  (`model_not_allowed`), never swapped. The log keeps the model asked and the
+  model OpenRouter says served it; a different one is logged as a warning.
+  The free model is offered for credits, access and rate limits, never to
+  someone already on it.
 - **Key safety:** the key is only in the Authorization header. Every error
   message, raw output and log line is redacted (the key itself, any
   `sk-or-…` string, any `Bearer …`). Unit tests can't reach the network.

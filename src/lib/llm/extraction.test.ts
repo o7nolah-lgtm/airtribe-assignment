@@ -216,6 +216,16 @@ describe("OpenRouterExtractor (mocked OpenRouter)", () => {
     expect(r.log.raw).toBe(JSON.stringify(answer));
   });
 
+  it("logs the model from our list, and separately the one OpenRouter says served it", async () => {
+    const r = await new OpenRouterExtractor(undefined, fakeFetch(completion(answer, { model: "anthropic/claude-haiku-5.5-20261007" }))).extract(req);
+    expect(r.log).toMatchObject({ model: "anthropic/claude-haiku-5.5", servedModel: "anthropic/claude-haiku-5.5-20261007" });
+  });
+
+  it("a failed call still logs the model used, with no served model", async () => {
+    const r = await new OpenRouterExtractor(undefined, fakeFetch({ status: 503, body: { error: { code: 503, message: "down" } } })).extract(req);
+    expect(r.log).toMatchObject({ model: "anthropic/claude-haiku-5.5", servedModel: null });
+  });
+
   it("sends the system prompt and the built user message", async () => {
     const fetch = fakeFetch(completion(answer));
     await new OpenRouterExtractor(undefined, fetch).extract(req);

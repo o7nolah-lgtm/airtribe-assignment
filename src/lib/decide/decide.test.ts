@@ -640,13 +640,15 @@ describe("row 26: off-topic or a greeting", () => {
   it.each([["off_topic"], ["greeting"]] as const)("%s with nothing else going on: steer", (intent) => {
     const d = run(said({ intents: [intent] }));
     expect(d.rules).toEqual(["26"]);
-    expect(types(d)).toEqual(["STEER"]);
+    expect(d.actions).toEqual([{ type: "STEER", reask: false }]);
   });
 
-  it("off-topic mid-lead: steer back to the question", () => {
+  it("off-topic mid-lead: steer back and ask the same question again", () => {
     const d = run(said({ intents: ["off_topic"] }), contact(), inLeadFlow(["name", "program"]));
-    expect(types(d)).toEqual(["ASK_MISSING", "STEER"]);
+    expect(d.rules).toEqual(["26a"]);
+    expect(d.actions).toEqual([{ type: "STEER", reask: true }]);
     expect(d.conversation.pendingQuestion).toEqual(askingFor(["name", "program"]));
+    expect(d.conversation.activeFlow).toBe("lead");
   });
 
   it("an empty turn outside any flow steers too", () => {
@@ -958,5 +960,68 @@ describe("a nudge as the last question", () => {
     const d = run({ ok: false, error: "timeout" }, contact(), conversation({ pendingQuestion: nudge }));
     expect(d.conversation.pendingQuestion).toEqual(nudge);
     expect(d.conversation.activeFlow).toBe("none");
+  });
+});
+
+describe("row 26a: off-topic while we wait on a question", () => {
+  const enrolled = contact({ ...RIYA, enrollments: [{ programId: DA.id, cohort: "Cohort 12" }] });
+  const waiting: [string, PendingQuestion, ContactState, ConversationState["activeFlow"]][] = [
+    ["a detail", askingFor(["email"]), contact(), "lead"],
+    ["a confirmation", { kind: "confirm", field: "email", value: "riya@example.com" }, contact(), "lead"],
+    ["which ticket", { kind: "which_ticket", ticketIds: ["t-1", "t-2"], details: "still broken" },
+      contact({ ...enrolled, openTickets: [ticket(), ticket({ id: "t-2", publicId: "TKT-1002" })] }), "ticket"],
+  ];
+
+  it("waiting on a nudge: the nudge counts as answered (row 24), and we ask again", () => {
+    const nudge: PendingQuestion = { kind: "nudge", text: "Still interested in Product Management?" };
+    const d = run(said({ intents: ["off_topic"] }), contact({ pendingNudge: { id: "n-1", conversationId: "conv-1" } }), conversation({ pendingQuestion: nudge }));
+    expect(d.rules).toEqual(["24", "26a"]);
+    expect(d.actions).toEqual([{ type: "STEER", reask: true }]);
+    expect(d.nudge).toEqual({ id: "n-1", outcome: "other" });
+    expect(d.conversation.pendingQuestion).toEqual(nudge);
+  });
+
+  it.each(waiting)("waiting on %s: steer back and ask exactly that again, changing nothing", (_what, question, c, flow) => {
+    const d = run(said({ intents: ["off_topic"] }), c, conversation({ activeFlow: flow, pendingQuestion: question }));
+    expect(d.rules).toEqual(["26a"]);
+    expect(d.actions).toEqual([{ type: "STEER", reask: true }]);
+    expect(d.conversation.pendingQuestion).toEqual(question);
+    expect(d.conversation.activeFlow).toBe(flow);
+    expect(d.contact).toEqual({ set: {}, clear: [], interestedProgramId: null, optOut: false });
+    expect(d.nudge).toBeNull();
+  });
+
+  it("a greeting alongside off-topic is still off-topic only", () => {
+    const d = run(said({ intents: ["off_topic", "greeting"] }), contact(), inLeadFlow(["email"]));
+    expect(d.rules).toEqual(["26a"]);
+  });
+
+  it("not when the message also gives something: that's handled as usual", () => {
+    const d = run(said({ intents: ["off_topic"], accepted: { email: "riya@example.com" } }), contact(), inLeadFlow(["email"]));
+    expect(d.rules).not.toContain("26a");
+  });
+
+  it("waiting on a clarifying question: the vague issue is still filed (one question only)", () => {
+    const pending: PendingQuestion = {
+      kind: "clarify",
+      issue: { category: "other", summary: "Something's broken", details: "it's not working", claimsPaid: false, programId: null },
+    };
+    const d = run(said({ intents: ["off_topic"] }), enrolled, conversation({ activeFlow: "ticket", pendingQuestion: pending }));
+    expect(types(d)).toEqual(["CREATE_TICKET", "STEER"]);
+    expect(d.rules).not.toContain("26a");
+  });
+});
+
+describe("row 26b: off-topic but names one of our programs", () => {
+  it("'is PM good for a fresher?' is a program question, not off-topic", () => {
+    const d = run(said({ intents: ["off_topic"], accepted: { programId: PM.id } }));
+    expect(d.rules).toContain("26b");
+    expect(types(d)).not.toContain("STEER");
+    expect(d.conversation.activeFlow).toBe("lead");
+  });
+
+  it("not when it's a support issue", () => {
+    const d = run(said({ intents: ["off_topic"], accepted: { programId: PM.id }, issues: [issue()] }), contact({ enrollments: [{ programId: PM.id, cohort: "C1" }] }));
+    expect(d.rules).not.toContain("26b");
   });
 });

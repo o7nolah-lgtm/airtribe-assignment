@@ -28,15 +28,26 @@ type Said = Extract<Understanding, { ok: true }>;
 // ═══ The rules, in order ══════════════════════════════════════════════════════
 
 export function decide(input: DecideInput): Decision {
-  const said = input.understanding;
-
   // 1. Extraction failed: stop here. Stay in the current flow, change nothing.
-  if (!said.ok) return stayPut(input);
+  if (!input.understanding.ok) return stayPut(input);
 
+  // 26b. "Off-topic" that names one of our programs is a program question.
+  const { said, reread } = programMeansInterest(input.understanding);
   const turn = startTurn(input, said);
+  if (reread) turn.rules.push("26b");
 
   // 2. Opt-out, and replies to a nudge. An opt-out doesn't stop the rest.
   handleOptOutAndNudge(turn);
+
+  // 26a. Off-topic while we wait on a question: steer back, ask it again,
+  // change nothing. (A clarifying question is the exception: the vague issue
+  // is filed below, because we only ever ask one.)
+  const waiting = input.conversation.pendingQuestion;
+  if (turn.actions.length === 0 && waiting && waiting.kind !== "clarify" && offTopicOnly(said)) {
+    add(turn, "26a", { type: "STEER", reask: true });
+    turn.question = waiting;
+    return finish(turn);
+  }
 
   // 3. Ticket actions and lead actions. One message can need both.
   handleTickets(turn);
@@ -47,9 +58,34 @@ export function decide(input: DecideInput): Decision {
   if (said.intents.includes("course_question")) handleCourseQuestion(turn);
 
   // 6. Off-topic, or nothing else to do: steer back.
-  if (said.intents.includes("off_topic") || turn.actions.length === 0) add(turn, "26", { type: "STEER" });
+  if (said.intents.includes("off_topic") || turn.actions.length === 0) add(turn, "26", { type: "STEER", reask: false });
 
   return finish(turn);
+}
+
+// Off-topic, perhaps with a greeting, and nothing else: no details, no issue,
+// no correction or refusal.
+function offTopicOnly(said: Said): boolean {
+  const d = said.details;
+  return (
+    said.intents.includes("off_topic") &&
+    said.intents.every((i) => i === "off_topic" || i === "greeting") &&
+    Object.keys(d.accepted).length === 0 &&
+    d.rejected.length === 0 &&
+    said.issues.length === 0 &&
+    said.wrongFields.length === 0 &&
+    said.refusedFields.length === 0 &&
+    said.programChange === null
+  );
+}
+
+// Row 26b: the model called it off-topic but it names one of our programs and
+// reports no problem ("is PM good for a fresher?"): treat it as a program
+// question. Code reads the extracted program, never the raw text.
+function programMeansInterest(said: Said): { said: Said; reread: boolean } {
+  if (!said.intents.includes("off_topic") || !said.details.accepted.programId || said.issues.length > 0) return { said, reread: false };
+  const intents = [...said.intents.filter((i) => i !== "off_topic"), "program_question" as const];
+  return { said: { ...said, intents: [...new Set(intents)] }, reread: true };
 }
 
 // ═══ The turn being decided ═══════════════════════════════════════════════════

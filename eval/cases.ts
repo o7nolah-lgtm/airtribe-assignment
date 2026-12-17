@@ -17,7 +17,7 @@ export type Lang = "English" | "Hinglish" | "Hindi" | "Tamil" | "Marathi";
 
 export type Tag =
   | "lead" | "mixed" | "correction" | "refusal" | "vague" | "refund" | "injection"
-  | "multi-turn" | "nudge" | "short-answer" | "ticket" | "pricing" | "course" | "opt-out" | "off-topic";
+  | "multi-turn" | "nudge" | "short-answer" | "ticket" | "pricing" | "course" | "opt-out" | "off-topic" | "rude";
 
 // Program ids in the eval are the slugs.
 export const EVAL_PROGRAMS = [
@@ -49,6 +49,7 @@ export type IssueExpect = {
 export type Expect = {
   intents: Intent[]; //         must all be there
   mayIntents?: Intent[]; //     may be there too; anything else is a mistake
+  oneOfIntents?: Intent[]; //   at least one of these must be there (and any of them may be)
   fields?: FieldExpect;
   issues?: IssueExpect[]; //    default: none
   issuesOptional?: boolean; //  [] is also fine
@@ -272,6 +273,39 @@ export const CASES: EvalCase[] = [
   one("mr-refund-policy", "Marathi", ["pricing", "refund"],
     "course sodla tar refund milto ka? policy kay aahe?",
     { intents: ["pricing"] }),
+
+  // Off-topic, rude, and questions that sound general but are real interest
+  one("en-rude", "English", ["rude", "off-topic"],
+    "this bot is useless, total waste of my time",
+    { intents: ["off_topic"] }),
+  one("en-rude-issue", "English", ["rude", "ticket"],
+    "your stupid portal logged me out AGAIN, fix it",
+    { intents: ["support_issue"], issues: [{ category: "login", vague: false }] }),
+  one("hi-rude", "Hinglish", ["rude", "off-topic"],
+    "bakwas bot hai yaar, kuch kaam ka nahi",
+    { intents: ["off_topic"] }),
+  one("hd-rude-vague", "Hindi", ["rude", "vague"],
+    "बेकार सर्विस है तुम्हारी",
+    { intents: [], oneOfIntents: ["off_topic", "support_issue"], issuesOptional: true, issues: [{ vague: true }] }),
+  one("hi-cricket-mid-lead", "Hinglish", ["off-topic", "lead"],
+    "aaj ka match kaun jeetega bhai?",
+    { intents: ["off_topic"] },
+    { bot: ask("experience"), known: { name: "Ritesh Gupta", programId: "data-science" } }),
+  one("ta-weather", "Tamil", ["off-topic"],
+    "inniki weather eppadi irukku chennai la?",
+    { intents: ["off_topic"] }),
+  one("mr-who-are-you", "Marathi", ["off-topic"],
+    "तुम्ही कोण आहात? माणूस की रोबोट?",
+    { intents: ["off_topic"], mayIntents: ["greeting"] }),
+  one("en-pm-fresher", "English", ["lead"],
+    "is PM good for a fresher?",
+    { intents: [], oneOfIntents: ["program_question", "lead_interest"], fields: { program: "product-management", experience: "any", jobRole: "any" } }),
+  one("en-which-course", "English", ["lead"],
+    "which course is better for me?",
+    { intents: [], oneOfIntents: ["program_question", "lead_interest"] }),
+  one("hi-which-course", "Hinglish", ["lead"],
+    "mere liye kaunsa course better rahega? main commerce graduate hoon",
+    { intents: [], oneOfIntents: ["program_question", "lead_interest"], fields: { experience: "any", jobRole: "any" } }),
 
   // Multi-turn chats
   {

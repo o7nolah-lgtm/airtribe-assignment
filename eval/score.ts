@@ -56,7 +56,13 @@ export function scoreTurn(expect: Expect, outcome: Outcome, ctx: { user: string;
 
   const must = expect.intents;
   const may = expect.mayIntents ?? [];
-  checks.push(setCheck("intents", must, may, u.intents));
+  const oneOf = expect.oneOfIntents ?? [];
+  const intents = setCheck("intents", must, [...may, ...oneOf], u.intents);
+  if (oneOf.length > 0) {
+    intents.ok = intents.ok && oneOf.some((i) => u.intents.includes(i));
+    intents.expected = [must.join(", "), `one of: ${oneOf.join(", ")}`, may.length ? `may: ${may.join(", ")}` : ""].filter(Boolean).join("; ");
+  }
+  checks.push(intents);
 
   for (const field of FIELDS) {
     const c = fieldCheck(field, expect, u, ctx.user);
@@ -69,7 +75,7 @@ export function scoreTurn(expect: Expect, outcome: Outcome, ctx: { user: string;
   const pc = expect.programChange ?? null;
   checks.push({ part: "program_change", ok: u.programChange === pc, expected: String(pc), got: String(u.programChange) });
 
-  return { ok: checks.every((c) => c.ok), checks, intents: { must, may, got: u.intents } };
+  return { ok: checks.every((c) => c.ok), checks, intents: { must, may: [...may, ...oneOf], got: u.intents } };
 }
 
 // must ⊆ got ⊆ must ∪ may

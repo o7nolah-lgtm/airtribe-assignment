@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { isKeyError, LlmError, userMessage } from "./errors";
 import { extractionSchema } from "./extraction-prompt";
-import { callStructured, checkKey, jsonSchemaFor, testModel } from "./openrouter";
+import { callStructured, checkKey, jsonSchemaFor, sameModel, testModel } from "./openrouter";
 import { completion, FAKE_KEY, fakeFetch, type FakeAnswer } from "./testing";
 
 const schema = z.object({ answer: z.string() });
@@ -89,6 +89,15 @@ describe("callStructured: the answer", () => {
     answer.body.usage = { prompt_tokens: 10, completion_tokens: 5 } as typeof answer.body.usage;
     const r = await call(fakeFetch(answer));
     expect(r.cost).toBeNull();
+  });
+
+  it("asks for exactly one model: no fallback list, no auto routing", async () => {
+    const fetch = fakeFetch(completion({ answer: "ok" }));
+    await call(fetch, { model: "z-ai/glm-5.3:free" });
+    const body = fetch.calls[0]!.body as Record<string, unknown>;
+    expect(body.model).toBe("z-ai/glm-5.3:free");
+    expect(body).not.toHaveProperty("models");
+    expect(body).not.toHaveProperty("route");
   });
 
   it.each([
@@ -207,5 +216,19 @@ describe("the key never appears in logs or errors", () => {
     const everything = [e.message, e.stack ?? "", String(e), JSON.stringify(e), e.raw ?? "", ...logged].join("\n");
     expect(everything).not.toContain(FAKE_KEY);
     expect(everything).not.toMatch(/sk-or-v1-[0-9a-f]{16}/);
+  });
+});
+
+describe("sameModel: did OpenRouter answer with the model we asked for?", () => {
+  it.each([
+    ["anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5", true],
+    ["anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5-20261007", true],
+    ["z-ai/glm-5.3:free", "z-ai/glm-5.3", true],
+    ["z-ai/glm-5.3:free", "z-ai/glm-5.3:free", true],
+    ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", false],
+    ["z-ai/glm-5.3:free", "z-ai/glm-5.3-prime", false],
+    ["openai/gpt-6-luna", "openai/gpt-6-luna-pro", false],
+  ])("%s answered by %s → %s", (asked, served, same) => {
+    expect(sameModel(asked, served)).toBe(same);
   });
 });

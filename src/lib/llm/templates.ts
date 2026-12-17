@@ -161,6 +161,8 @@ export function draftReply(input: ReplyInput): Draft {
         break;
       case "STEER":
         lines.push("I can help with our programs, or with a problem in a course you're enrolled in.");
+        // Row 26a: then the question we were waiting on, word for word.
+        if (a.reask) lines.push(...repeatQuestion(decision.conversation.pendingQuestion, ticketList));
         break;
       case "TICKET_STATUS":
         lines.push(

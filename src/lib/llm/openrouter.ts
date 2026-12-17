@@ -80,10 +80,13 @@ export async function callStructured<T>(c: StructuredCall<T>): Promise<CallResul
     throw new LlmError("bad_output", `Output doesn't match the schema: ${summariseIssues(value.error)}`, { raw, secrets: [c.key] });
   }
 
+  const served = parsed.data.model ?? c.model;
+  if (!sameModel(c.model, served)) logLlm("warn", "openrouter_served_other_model", { asked: c.model, served }, [c.key]);
+
   return {
     value: value.data,
     raw,
-    model: parsed.data.model ?? c.model,
+    model: served,
     latencyMs: Math.round(performance.now() - started),
     tokensIn: parsed.data.usage?.prompt_tokens ?? null,
     tokensOut: parsed.data.usage?.completion_tokens ?? null,
@@ -115,6 +118,14 @@ export async function testModel(key: string, model: string, fetchFn?: FetchLike)
     timeoutMs: CALLS.keyCheck.timeoutMs,
     fetch: fetchFn,
   });
+}
+
+// "anthropic/claude-haiku-5.5-20261007" is a dated name for the model asked.
+// Anything else is logged: we never switch models, so it should not happen.
+export function sameModel(asked: string, served: string): boolean {
+  const base = asked.replace(/:free$/, "");
+  if (served === asked || served === base) return true;
+  return served.startsWith(`${base}-`) && /^\d{4}-?\d{2}-?\d{2}$/.test(served.slice(base.length + 1)); // a date, nothing else
 }
 
 // ─── Plumbing ─────────────────────────────────────────────────────────────────
