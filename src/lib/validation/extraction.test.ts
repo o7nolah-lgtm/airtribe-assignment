@@ -102,6 +102,19 @@ describe("validateExtraction", () => {
     expect(r.rejected).toEqual([]);
   });
 
+  it.each([
+    ["as years", { years: 1.5, months: 0 }],
+    ["split into years and months", { years: 1, months: 6 }],
+  ])("reads \"1.5 years\" typed with a decimal as 1.5 (%s)", (_how, value) => {
+    const r = validateExtraction(
+      { experience: { value, source: q("1.5 years") } },
+      ctx("I have 1.5 years of experience"),
+    );
+    expect(r.rejected).toEqual([]);
+    expect(r.accepted).toEqual({ yearsExperience: 1.5 });
+    expect(r.unverified).toEqual([{ field: "experience", value: 1.5, quote: "1.5 years" }]);
+  });
+
   it("adds years and months: 1 year 6 months is 1.5", () => {
     const r = validateExtraction(
       { experience: { value: { years: 1, months: 6 }, source: q("1 year 6 months") } },

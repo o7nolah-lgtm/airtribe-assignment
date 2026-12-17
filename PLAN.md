@@ -96,8 +96,10 @@ The rules in `CLAUDE.md` apply, plus:
        one included) and the value isn't one of them. Typed `riya@gmail.com`,
        LLM says `priya@gmail.com` → rejected. Nothing typed (spoken email) →
        can't prove anything.
-     - Experience: the quote has digits and the value uses a number that
-       isn't among them ("3 years" → 5), or is 0 when the quote has no 0.
+     - Experience: the quote has digits and the value can't be read from
+       them: neither its total nor each non-zero part is written ("3 years"
+       → 5 is rejected; "1.5 years" → `{1, 6}` is fine, since its total is
+       written; 0 needs a written 0).
        No digits ("teen saal", other scripts) → can't prove anything.
      - Known false reject: a message that types one address and speaks
        another ("old one riya@x.com, new one riya at y dot com") rejects

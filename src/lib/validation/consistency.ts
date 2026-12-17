@@ -99,31 +99,29 @@ function numbersInQuote(quote: string): Set<number> {
   return new Set([...fold(quote).matchAll(/\d+(?:\.\d+)?/g)].map((m) => round1(Number.parseFloat(m[0]))));
 }
 
-// The non-zero years and months the LLM returned, both ends of a range included.
-function experienceNumbers(value: unknown): number[] | null {
-  const parts = (d: unknown): number[] | null => {
-    if (typeof d !== "object" || d === null) return null;
-    const { years, months } = d as { years?: unknown; months?: unknown };
-    return [years, months].filter((n): n is number => typeof n === "number" && n !== 0);
-  };
-  if (typeof value === "object" && value !== null && "min" in value && "max" in value) {
-    const lo = parts(value.min);
-    const hi = parts(value.max);
-    return lo && hi ? [...lo, ...hi] : null;
-  }
-  return parts(value);
+// One { years, months } is consistent with the digits written if its total
+// is one of them ("1.5 years" → { 1, 6 }), or each non-zero part is
+// ("1 year 6 months" → { 1, 6 }). Zero needs a written 0.
+function durationWritten(d: unknown, written: Set<number>): boolean {
+  if (typeof d !== "object" || d === null) return true; // malformed: the validator rejects it
+  const { years, months } = d as { years?: unknown; months?: unknown };
+  const y = typeof years === "number" ? years : 0;
+  const m = typeof months === "number" ? months : 0;
+  if (written.has(round1(y + m / 12))) return true;
+  const parts = [y, m].filter((n) => n !== 0);
+  return parts.length > 0 && parts.every((n) => written.has(round1(n)));
 }
 
-// The quote has digits, and the value uses a number that isn't one of them
-// ("3 years" → 5), or is zero when the quote doesn't say 0 ("2 years" → 0).
+// The quote has digits and the value can't be read from them: "3 years" → 5,
+// "2 years" → 0, "6 months" → { years: 0.5 } (the LLM must not convert).
 // Units aren't read: "6 months" → 6 years passes here and stays unverified.
 function experienceContradicted(value: unknown, quote: string): boolean {
   const written = numbersInQuote(quote);
   if (written.size === 0) return false;
-  const used = experienceNumbers(value);
-  if (used === null) return false; // malformed: the validator rejects it
-  if (used.length === 0) return !written.has(0);
-  return used.some((n) => !written.has(round1(n)));
+  if (typeof value === "object" && value !== null && "min" in value && "max" in value) {
+    return !durationWritten(value.min, written) || !durationWritten(value.max, written);
+  }
+  return !durationWritten(value, written);
 }
 
 // Programs named anywhere in the quote, trying every run of up to four words.

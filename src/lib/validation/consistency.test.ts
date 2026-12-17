@@ -110,6 +110,12 @@ describe("contradicts: experience against the digits in its quote", () => {
     [{ years: 3, months: 0 }, "3 years", false],
     [{ years: 3, months: 0 }, "13 years", true], // 13 is not 3
     [{ years: 1.5, months: 0 }, "1.5 saal", false],
+    [{ years: 1.5, months: 0 }, "1.5 years", false],
+    [{ years: 1, months: 6 }, "1.5 years", false], // the total is what's written
+    [{ years: 1, months: 5 }, "1.5 years", true],
+    [{ years: 1, months: 0 }, "1.5 years", true], // 1.5 is not 1, nor 1 and 5
+    [{ years: 0, months: 6 }, "0.5 years", false],
+    [{ years: 0.5, months: 0 }, "6 months", true], // converted by the LLM: still rejected
     [{ years: 1, months: 6 }, "1 year 6 months", false],
     [{ years: 1, months: 5 }, "1 year 6 months", true],
     [{ years: 0, months: 6 }, "6 months", false],
