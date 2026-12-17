@@ -5,9 +5,10 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { botDecisions, contacts, conversations, decisionMessages, messages } from "@/db/schema";
 import { userMessage, type LlmErrorKind } from "../llm/errors";
+import { logLlm } from "../llm/log";
 import { readLlmSettings } from "../llm/settings";
 import { validatePhone } from "../validation/fields";
-import { submitMessage } from "../pipeline/pipeline";
+import { drain, submitMessage } from "../pipeline/pipeline";
 import type { ApiDeps } from "./deps";
 import { ApiError, json, llmSettingsError, parse, queryObject, readJson, uuidParam } from "./http";
 
@@ -79,12 +80,21 @@ const pollSchema = z
   .object({ after: z.coerce.number("after must be a message id").int("after must be a whole number").min(0, "after can't be negative").optional() })
   .strict();
 
+// What the polling backstop did: ran the waiting messages, left them to a
+// live lease (busy), had nothing to do, died, or had no usable key (the
+// key error kind).
+export type Backstop = "ran" | "busy" | "nothing_pending" | "crashed" | LlmErrorKind;
+
 // The conversation's messages (after `after`, if given) and whether someone
-// is working on it.
+// is working on it. Polling backstop (PLAN.md §4): if messages are waiting
+// and no live lease holds the conversation (its worker died, or never
+// started), this request handles them with the poller's key. Without a
+// usable key it only reads. Failed messages wait for the user's retry.
 export async function pollConversation(req: Request, rawId: string, deps: ApiDeps): Promise<Response> {
   const conversationId = parse(uuidParam("conversation id"), rawId, "path");
   const { after } = parse(pollSchema, queryObject(req), "query");
   await mustExist(deps, conversationId);
+  const backstop = await runBackstop(req, conversationId, deps);
 
   const rows = await deps.db
     .select({ id: messages.id, role: messages.role, body: messages.body, status: messages.status, clientMessageId: messages.clientMessageId, decisionId: messages.decisionId, createdAt: messages.createdAt })
@@ -101,11 +111,28 @@ export async function pollConversation(req: Request, rawId: string, deps: ApiDep
     conversation: conv,
     processing: now.busy,
     pending: now.pending,
+    backstop,
     messages: rows.map((m) => {
       const kind = failed.get(m.id);
       return kind ? { ...m, error: { kind, ui: userMessage(kind) } } : m;
     }),
   });
+}
+
+async function runBackstop(req: Request, conversationId: string, deps: ApiDeps): Promise<Backstop> {
+  const state = await leaseState(deps, conversationId);
+  if (!state.pending) return "nothing_pending";
+  if (state.busy) return "busy";
+  const llm = readLlmSettings(req.headers);
+  if (!llm.ok) return llm.error.kind;
+  try {
+    // drain() takes the lease itself; if another poll got there first, it's busy.
+    return (await drain({ ...deps, settings: llm.settings }, conversationId)) === "busy" ? "busy" : "ran";
+  } catch (err) {
+    // Like any worker that dies: its lease runs out and a later poll retries.
+    logLlm("error", "poll_backstop_crashed", { conversationId, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) }, [llm.settings.key]);
+    return "crashed";
+  }
 }
 
 // ─── Decisions ────────────────────────────────────────────────────────────────
