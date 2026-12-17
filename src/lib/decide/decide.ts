@@ -570,7 +570,12 @@ const isLearner = (contact: ContactState) => contact.enrollments.length > 0;
 function finish(turn: Turn): Decision {
   const question = turn.question;
   // The flow follows the question we end on. No question: no flow.
-  const activeFlow = question === null ? "none" : question.kind === "fields" || question.kind === "confirm" ? "lead" : "ticket";
+  const activeFlow =
+    question === null || question.kind === "nudge"
+      ? "none"
+      : question.kind === "fields" || question.kind === "confirm"
+        ? "lead"
+        : "ticket";
 
   // Row 3a: repeat back the unverified values saved this turn. The lead recap
   // lists every value, so nothing is echoed when a lead was just created.

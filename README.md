@@ -44,3 +44,11 @@ migrate and seed).
 | +919990000013 | Rohan Das | Past visitor, student, no program yet |
 | +919990000014 | Sana Qureshi | Opted out: can never be nudged |
 | +919990000015 | Imran Sheikh | Already has a complete PM lead |
+
+## Known limitations
+
+- **Fallback replies are English only.** The LLM writes each reply in the
+  user's language. If that call fails, or its reply breaks a check (a missing
+  placeholder, an invented ticket ID), the bot sends a fixed English template
+  instead (`src/lib/llm/templates.ts`). The bot decision panel shows when this
+  happened.

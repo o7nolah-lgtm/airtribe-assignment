@@ -184,6 +184,9 @@ export const botDecisions = pgTable(
     error: text("error"),
     extractionFallback: boolean("extraction_fallback").notNull().default(false),
     replyFallback: boolean("reply_fallback").notNull().default(false),
+    // The optional verifier (PLAN.md §3a): on/off, model, score and latency
+    // per value, or why it was skipped. Null when it didn't run.
+    verifier: jsonb("verifier"),
     createdAt: createdAt(),
   },
   (t) => [index("bot_decisions_conversation_idx").on(t.conversationId, t.createdAt)],

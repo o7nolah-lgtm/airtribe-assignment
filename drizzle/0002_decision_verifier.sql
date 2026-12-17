@@ -1,0 +1,1 @@
+ALTER TABLE "bot_decisions" ADD COLUMN "verifier" jsonb;

@@ -951,3 +951,12 @@ describe("never a lead with a missing or invalid field, whatever the input", () 
     expect(created).toBeGreaterThan(1000); // the generator does reach CREATE_LEAD
   });
 });
+
+describe("a nudge as the last question", () => {
+  it("an extraction failure keeps it, and the flow stays 'none'", () => {
+    const nudge: PendingQuestion = { kind: "nudge", text: "Still interested in Product Management?" };
+    const d = run({ ok: false, error: "timeout" }, contact(), conversation({ pendingQuestion: nudge }));
+    expect(d.conversation.pendingQuestion).toEqual(nudge);
+    expect(d.conversation.activeFlow).toBe("none");
+  });
+});

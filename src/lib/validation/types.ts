@@ -46,6 +46,8 @@ export type PendingQuestion =
   | { kind: "fields"; fields: LeadField[] }
   | { kind: "confirm"; field: LeadField; value: string | number }
   | { kind: "clarify"; issue: PendingIssue }
+  // A nudge we sent (step 11): its text is the "question" a reply answers.
+  | { kind: "nudge"; text: string }
   | { kind: "which_ticket"; ticketIds: string[]; details: string };
 
 // The LLM returns years and months separately; code adds them up.

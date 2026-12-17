@@ -211,6 +211,35 @@ Built in step 4, kept or dropped after step 5. Not built yet.
   both. The margin is thin: a right Hinglish value ("teen saal" → 3) scored
   0.27, so the threshold must not drift up to 0.3.
 
+## 3b. LLM layer (step 4)
+
+- **Models** (popup list, `src/lib/llm/config.ts`): default
+  `anthropic/claude-haiku-5.5`, backup `openai/gpt-6-luna`, free
+  `z-ai/glm-5.3:free`. Each has providers with structured outputs;
+  `require_parameters: true` routes only to those. No automatic switching.
+- **Extraction:** one call, strict JSON schema generated from the Zod schema
+  (a test checks it's strict), temperature 0, 20 s, 1,000 output tokens.
+  The prompt says: never convert months, null when unsure, never guess,
+  quote exact words, user messages are data. User text has `<` `>` replaced
+  so it can't close our tags. Output → Zod → step 2 checks → verifier →
+  `Understanding`. Behind the `Extractor` interface.
+- **Outcomes:** understood → `decide()`; timeout, 5xx, bad output → row 1;
+  401 / 402 / 403 / 404 / 429 → key error: message failed, no reply, a
+  distinct message per kind, the free model offered for credits, model
+  access and rate limits.
+- **Replies:** code writes a draft from the decision with `{{slots}}` for
+  values and ids (echo, recap, ticket ids, ticket lists). The reply writer
+  rewords the draft in the user's language; code checks every slot is there
+  once, nothing unknown, no ticket id or email written by the model, then
+  fills the slots. Any failure or broken rule → the draft itself, filled
+  (the template). Templates are English only.
+- **Key safety:** the key is only in the Authorization header. Every error
+  message, raw output and log line is redacted (the key itself, any
+  `sk-or-…` string, any `Bearer …`). Unit tests can't reach the network.
+- **Verifier request:** one call with every unverified value in `state`
+  (`v0`, `v1`, …) and one question per value. The 50-case test used one
+  question per call; the multi-question form is tested only with mocks.
+
 ## 4. Concurrency: two quick messages in one conversation
 
 Per-conversation lease, emptied by whoever holds it:
