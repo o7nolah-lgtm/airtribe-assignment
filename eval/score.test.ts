@@ -108,8 +108,17 @@ describe("scoreTurn", () => {
   });
 
   it("a missing expected intent, or one that isn't allowed, is wrong", () => {
-    expect(failing(score({ ...expectFull, mayIntents: [] }, user, full))).toEqual(["intents"]);
+    expect(failing(score(expectFull, user, { ...full, intents: ["lead_interest", "pricing"] }))).toEqual(["intents"]);
     expect(failing(score(expectFull, user, { ...full, intents: ["greeting"] }))).toEqual(["intents"]);
+  });
+
+  it("an extra greeting is never a mistake (\"hey, I have an issue…\")", () => {
+    expect(failing(score({ ...expectFull, mayIntents: [] }, user, { ...full, intents: [...full.intents, "greeting"] }))).toEqual([]);
+    const issue = score({ intents: ["support_issue"], issues: [{ category: "other", vague: true }] }, "hey I have an issue with my account", output({
+      intents: ["greeting", "support_issue"],
+      issues: [{ category: "other", summary: "Account issue", details: "Account issue", vague: true, claims_paid: false, program: null, match: "new", ticket: null }],
+    }));
+    expect(failing(issue)).toEqual([]);
   });
 
   it("oneOfIntents: at least one of them must be there", () => {

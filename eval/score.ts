@@ -55,7 +55,8 @@ export function scoreTurn(expect: Expect, outcome: Outcome, ctx: { user: string;
   const checks: Check[] = [];
 
   const must = expect.intents;
-  const may = expect.mayIntents ?? [];
+  // An extra greeting is never a mistake: "hey, I have an issue" is both.
+  const may: Intent[] = [...(expect.mayIntents ?? []), "greeting"];
   const oneOf = expect.oneOfIntents ?? [];
   const intents = setCheck("intents", must, [...may, ...oneOf], u.intents);
   if (oneOf.length > 0) {

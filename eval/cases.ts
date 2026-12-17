@@ -129,10 +129,12 @@ export const CASES: EvalCase[] = [
   one("en-vague-account", "English", ["vague", "ticket"],
     "hey I have an issue with my account, can someone help",
     { intents: ["support_issue"], issues: [{ vague: true }] }),
+  // "Machine learning" isn't one of our programs: no program, so the bot asks
+  // which one (row 3). Guessing Data Science would be wrong.
   one("en-login-and-ml", "English", ["mixed", "ticket"],
     "I can't log in since yesterday, it says invalid OTP. Also do you have anything for machine learning?",
     { intents: ["support_issue", "program_question"], mayIntents: ["lead_interest"],
-      fields: { program: "data-science" }, issues: [{ category: "login", vague: false }] }),
+      fields: { program: null }, issues: [{ category: "login", vague: false }] }),
   one("en-off-topic", "English", ["off-topic"],
     "Can you help me write a cover letter for a job at Google?",
     { intents: ["off_topic"] }),

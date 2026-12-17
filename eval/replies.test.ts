@@ -4,7 +4,7 @@ import { toUnderstanding } from "../src/lib/llm/extractor";
 import type { ReplyLog } from "../src/lib/llm/reply";
 import { draftReply } from "../src/lib/llm/templates";
 import { CASES, type EvalCase } from "./cases";
-import { enrolledIn, formatReplies, formatReplyReport, neededRatio, replyInputFor, replyRecord, summarizeReplies, type ReplyRecord } from "./replies";
+import { enrolledIn, formatReplies, formatReplyReport, formatTurnTimes, neededRatio, replyInputFor, replyRecord, summarizeReplies, type ReplyRecord } from "./replies";
 import { turnInputs } from "./turns";
 
 const log = (over: Partial<ReplyLog> = {}): ReplyLog => ({
@@ -79,7 +79,7 @@ describe("one reply record", () => {
 describe("reply summary and report", () => {
   const rec = (lang: ReplyRecord["lang"], draftChars: number, proposedChars: number | null, fellBack: ReplyRecord["fellBack"], reason: string | null): ReplyRecord => ({
     ...base(lang), actions: ["ASK_MISSING"], draft: "d", template: "t", proposed: proposedChars === null ? null : "x".repeat(proposedChars), sent: "s",
-    fellBack, reason, draftChars, proposedChars, limitChars: Math.floor(draftChars * 1.6 + 40), latencyMs: 1, cost: 0,
+    fellBack, reason, draftChars, proposedChars, limitChars: Math.floor(draftChars * 1.6 + 40), latencyMs: 1, cost: 0, tokensOut: 10, extractionMs: null, replyMs: null, turnMs: null,
   });
   const records = [
     rec("Tamil", 100, 150, null, null),
@@ -104,6 +104,17 @@ describe("reply summary and report", () => {
     expect(report).toContain("Tamil · much longer than the draft · reply 240 chars, draft 100 (2.40×, limit 200)");
     expect(report).toContain("placeholder {{…}} appears 0 times"); // grouped in the reasons table
     expect(report).toContain("## Reply calls that failed (1)");
+  });
+
+  it("a full turn is extraction plus reply, per model", () => {
+    const c = CASES[0]!;
+    const input = replyInputFor(c, turnInputs(c)[0]!, failed);
+    const r = replyRecord(base("Tamil"), input, { text: "t", log: log({ tokensOut: 812 }) }, { extractionMs: 1_500, replyMs: 900 });
+    expect([r.extractionMs, r.replyMs, r.turnMs, r.tokensOut]).toEqual([1_500, 900, 2_400, 812]);
+    const table = formatTurnTimes([r], ["m", "other"]);
+    expect(table).toContain("| m | 1 | 1.5 s / 1.5 s | 0.9 s / 0.9 s | **2.4 s** | 2.4 s | 2.4 s |");
+    expect(table).not.toContain("| other |"); // nothing measured, no row
+    expect(table).toMatch(/\| m \| - \| - \| - \| 812 \| - \|/);
   });
 
   it("writes every reply out for reading, with the refused one shown", () => {

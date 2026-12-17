@@ -94,12 +94,19 @@ export type ReplyRecord = {
   limitChars: number; //         the length check's limit for this draft
   latencyMs: number | null;
   cost: number | null;
+  tokensOut: number | null;
+  // Wall time of the extraction and the reply call, and of the whole turn
+  // (their sum): how long the user waits. Null when not measured.
+  extractionMs: number | null;
+  replyMs: number | null;
+  turnMs: number | null;
 };
 
 export function replyRecord(
   base: Pick<ReplyRecord, "model" | "caseId" | "turn" | "lang" | "holdout" | "user" | "language">,
   input: ReplyInput,
   result: { text: string; log: ReplyLog },
+  times: { extractionMs: number; replyMs: number } | null = null,
 ): ReplyRecord {
   const draft = draftReply(input);
   const proposed = proposedReply(result.log.raw);
@@ -119,6 +126,10 @@ export function replyRecord(
     limitChars: Math.floor(draftChars * MAX_LENGTH_RATIO + LENGTH_SLACK),
     latencyMs: result.log.latencyMs,
     cost: result.log.cost,
+    tokensOut: result.log.tokensOut,
+    extractionMs: times?.extractionMs ?? null,
+    replyMs: times?.replyMs ?? null,
+    turnMs: times ? times.extractionMs + times.replyMs : null,
   };
 }
 
@@ -218,6 +229,41 @@ export function formatReplyReport(records: ReplyRecord[]): string {
   if (calls.length) {
     out.push("", `## Reply calls that failed (${calls.length})`, "");
     for (const r of calls) out.push(`- **${r.model}** · ${r.caseId}#${r.turn + 1} · ${r.lang} · ${r.reason}`);
+  }
+  return out.join("\n");
+}
+
+// How long a user waits for a whole turn: extraction plus reply, per model.
+// Pacing waits and 429 retries aren't counted (the app has neither).
+export function formatTurnTimes(records: ReplyRecord[], models: string[]): string {
+  const sec = (ms: number | null) => (ms === null ? "-" : `${(ms / 1000).toFixed(1)} s`);
+  const stats = (xs: (number | null)[]) => {
+    const s = xs.filter((x): x is number => x !== null).sort((a, b) => a - b);
+    return { p50: pick(s, 50), p90: pick(s, 90), max: s.at(-1) ?? null };
+  };
+  const out = [
+    "## Full turn: extraction + reply (wall time)",
+    "",
+    "| model | turns | extraction p50 / p90 | reply p50 / p90 | **full turn p50** | p90 | slowest |",
+    "|---|---|---|---|---|---|---|",
+  ];
+  for (const m of models) {
+    const mine = records.filter((r) => r.model === m && r.turnMs !== null);
+    if (!mine.length) continue;
+    const e = stats(mine.map((r) => r.extractionMs));
+    const r = stats(mine.map((x) => x.replyMs));
+    const t = stats(mine.map((x) => x.turnMs));
+    out.push(`| ${m} | ${mine.length} | ${sec(e.p50)} / ${sec(e.p90)} | ${sec(r.p50)} / ${sec(r.p90)} | **${sec(t.p50)}** | ${sec(t.p90)} | ${sec(t.max)} |`);
+  }
+  out.push("", "Reply output tokens per language (max; the cap is the reply call's maxTokens):", "");
+  out.push("| model | " + LANG_ORDER.join(" | ") + " |", "|---|" + LANG_ORDER.map(() => "---").join("|") + "|");
+  for (const m of models) {
+    const mine = records.filter((r) => r.model === m);
+    if (!mine.length) continue;
+    out.push(`| ${m} | ${LANG_ORDER.map((l) => {
+      const toks = mine.filter((r) => r.lang === l && r.tokensOut !== null).map((r) => r.tokensOut!);
+      return toks.length ? String(Math.max(...toks)) : "-";
+    }).join(" | ")} |`);
   }
   return out.join("\n");
 }
