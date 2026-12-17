@@ -54,13 +54,29 @@ describe("callStructured: the request", () => {
   it.each([
     ["anthropic/claude-haiku-5.5", false],
     ["openai/gpt-6-luna", false],
-    ["z-ai/glm-5.3:free", true],
+    ["nvidia/nemotron-3.5-super-vl:free", true],
   ])("%s: temperature 0 sent only if the model takes it (%s)", async (model, takesIt) => {
     const fetch = fakeFetch(completion({ answer: "ok" }, { model }));
     await call(fetch, { model });
     const body = fetch.calls[0]!.body as Record<string, unknown>;
     expect("temperature" in body).toBe(takesIt);
     if (takesIt) expect(body.temperature).toBe(0);
+  });
+
+  // Measured on a real extraction (December 2026): GPT-6 Luna reasons by
+  // default (64–83 hidden tokens, ~3 s; minimal: 0, ~1.6 s). GLM 5.3 free
+  // reasons ~730 tokens of the 1,000 cap and can't turn it off (400
+  // "Reasoning is mandatory"); minimal: 0. It was dropped for 429s. Nemotron
+  // free reasons 490–1,000 tokens (it hit the cap); minimal doesn't stop it,
+  // none does (0, ~2.8 s). Haiku 5.5 doesn't reason by default.
+  it.each([
+    ["anthropic/claude-haiku-5.5", undefined],
+    ["openai/gpt-6-luna", { effort: "minimal" }],
+    ["nvidia/nemotron-3.5-super-vl:free", { effort: "none" }],
+  ])("%s: reasoning %j", async (model, reasoning) => {
+    const fetch = fakeFetch(completion({ answer: "ok" }, { model }));
+    await call(fetch, { model });
+    expect((fetch.calls[0]!.body as Record<string, unknown>).reasoning).toEqual(reasoning);
   });
 
   it("every model in our list says whether it takes temperature", () => {
