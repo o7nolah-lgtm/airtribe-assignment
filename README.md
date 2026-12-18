@@ -59,14 +59,20 @@ tickets. Brief: `ASSIGNMENT.md`. Design and build order: `PLAN.md`.
 
 ## How I used AI
 
-I built this with Claude Code. I wrote the rules first (`CLAUDE.md`: what the
-bot must and must never do, the stack, the design rules) and had Claude
-propose a plan (`PLAN.md`), which I reviewed before any code. Work went in
-small steps: Claude wrote the tests and code for one step, ran them, and I
-reviewed the output before the next. When I found a bug in a live chat, the
-rule was a failing test first, then the fix. I picked the design references
-and judged the screens myself. Claude also built the eval that measured the
-three models and led to dropping a second verifier model that didn't help.
+I built this with Claude Code. I worked out the rules first with Claude
+(`CLAUDE.md`: what the bot must and must never do, the stack, the design
+rules), and had Claude Code propose a plan (`PLAN.md`), which I reviewed
+before any code. Work went in small steps: Claude wrote the tests and code
+for one step, ran them, and I reviewed the output before the next. Every bug
+I found in a live chat came back as a fix with a test for it. I picked the
+design references and judged the screens myself. Claude also built the eval
+that measured the three models and led to dropping a second verifier model
+that didn't help.
+
+I also used a second Claude session as a reviewer: it ran the tests on real
+Postgres and tried the live site in a browser. That caught bugs the unit
+tests missed, like the bot asking for an email right after someone opted
+out.
 
 ## Local setup
 
