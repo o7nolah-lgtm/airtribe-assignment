@@ -5,6 +5,7 @@ const PAGES = [
   { href: "/", label: "Chats" },
   { href: "/leads", label: "Leads" },
   { href: "/tickets", label: "Tickets" },
+  { href: "/contacts", label: "Contacts" },
 ] as const;
 
 export function Nav({ current }: { current: (typeof PAGES)[number]["href"] }) {

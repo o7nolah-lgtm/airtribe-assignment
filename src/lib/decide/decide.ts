@@ -239,7 +239,7 @@ function startTurn(input: DecideInput, said: Said): Turn {
     said.refusedFields.length > 0 ||
     (Object.keys(conversation.refusals) as LeadField[]).some((f) => hasValue(said.details.accepted, f)) || // shared it after all
     (focusLead !== null && givesPersonDetails) || // a correction to the lead we just made
-    (said.intents.includes("agreement") && conversation.pendingQuestion?.kind === "offer"); // yes to a call
+    (said.intents.includes("agreement") && (conversation.pendingQuestion?.kind === "offer" || conversation.pendingQuestion?.kind === "nudge")); // yes to a call or a nudge
   const ticketSignal = said.issues.length > 0 || said.intents.includes("ticket_status");
 
   return {
@@ -320,7 +320,7 @@ function handleOptOutAndNudge(turn: Turn) {
 
   // Replies in the nudge's own conversation. Interest wins over a "no":
   // "not PM, but tell me about DA" is interest.
-  if (turn.said.intents.some((i) => (LEAD_INTENTS as readonly string[]).includes(i))) {
+  if (turn.said.intents.some((i) => i === "agreement" || (LEAD_INTENTS as readonly string[]).includes(i))) {
     add(turn, "23a");
     return close("interested");
   }
@@ -635,6 +635,7 @@ function interestShown(turn: Turn): boolean {
   return (
     turn.said.intents.includes("lead_interest") ||
     (q?.kind === "offer" && turn.said.intents.includes("agreement")) ||
+    (q?.kind === "nudge" && turn.said.intents.some((i) => i === "agreement" || i === "lead_interest")) ||
     accepted.name !== undefined || //  giving contact details is interest
     accepted.email !== undefined ||
     (q?.kind === "fields" && q.fields.some((f) => CONTACT_FIELDS.includes(f))) ||

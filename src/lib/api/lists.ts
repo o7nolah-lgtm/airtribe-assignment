@@ -1,9 +1,10 @@
 // Leads, tickets and contacts, newest first, for their screens and the
 // "Who do you want to chat as?" picker.
 
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { contacts, enrollments, leads, programs, tickets } from "@/db/schema";
+import { contacts, enrollments, leads, nudges, programs, tickets } from "@/db/schema";
+import { canNudge } from "../nudge/nudge";
 import type { ApiDeps } from "./deps";
 import { json, parse, queryObject } from "./http";
 
@@ -73,7 +74,7 @@ export async function listContacts(req: Request, deps: ApiDeps): Promise<Respons
   const ids = rows.map((r) => r.id);
   const enrolled = ids.length
     ? await deps.db
-        .select({ contactId: enrollments.contactId, programName: programs.name, cohort: enrollments.cohort })
+        .select({ contactId: enrollments.contactId, programId: enrollments.programId, programName: programs.name, cohort: enrollments.cohort })
         .from(enrollments)
         .innerJoin(programs, eq(programs.id, enrollments.programId))
         .where(inArray(enrollments.contactId, ids))
@@ -81,10 +82,16 @@ export async function listContacts(req: Request, deps: ApiDeps): Promise<Respons
     : [];
   const theirLeads = ids.length
     ? await deps.db
-        .select({ contactId: leads.contactId, programName: programs.name, status: leads.status })
+        .select({ contactId: leads.contactId, programId: leads.programId, programName: programs.name, status: leads.status })
         .from(leads)
         .innerJoin(programs, eq(programs.id, leads.programId))
         .where(inArray(leads.contactId, ids))
+    : [];
+  const pending = ids.length
+    ? await deps.db
+        .select({ contactId: nudges.contactId })
+        .from(nudges)
+        .where(and(inArray(nudges.contactId, ids), eq(nudges.outcome, "pending")))
     : [];
   return json({
     contacts: rows.map((r) => ({
@@ -92,6 +99,14 @@ export async function listContacts(req: Request, deps: ApiDeps): Promise<Respons
       name: r.name,
       phone: r.phone,
       notInterested: r.notInterestedAt !== null,
+      // Shown on the Contacts screen; the send checks it again.
+      nudge: canNudge({
+        notInterested: r.notInterestedAt !== null,
+        interestedProgramId: r.interestedProgramId,
+        enrolledProgramIds: enrolled.filter((e) => e.contactId === r.id).map((e) => e.programId),
+        activeLeadProgramIds: theirLeads.filter((l) => l.contactId === r.id && l.status === "active").map((l) => l.programId),
+        pendingNudge: pending.some((n) => n.contactId === r.id),
+      }),
       interestedProgram: r.interestedProgramId ? { id: r.interestedProgramId, name: r.interestedProgramName ?? "" } : null,
       enrollments: enrolled.filter((e) => e.contactId === r.id).map(({ programName, cohort }) => ({ programName, cohort })),
       leads: theirLeads.filter((l) => l.contactId === r.id).map(({ programName, status }) => ({ programName, status })),

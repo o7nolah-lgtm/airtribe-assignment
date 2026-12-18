@@ -4,6 +4,7 @@
 // never throws: a network failure is { ok: false, network: true }.
 
 import type { LlmErrorKind } from "@/lib/llm/errors";
+import type { NudgeBlock } from "@/lib/nudge/nudge";
 import type { ContactView } from "@/lib/ui/lead-progress";
 import type { DecisionRecord } from "@/lib/ui/summary";
 
@@ -64,6 +65,11 @@ export type TicketItem = {
   summary: string; verified: boolean; contactName: string | null; phone: string; conversationId: string; createdAt: string;
 };
 
+export type ContactItem = {
+  id: string; name: string | null; phone: string; interestedProgram: { id: string; name: string } | null;
+  nudge: { ok: true } | { ok: false; reason: NudgeBlock };
+};
+
 export type ApiError = { code: string; message: string; ui?: Ui };
 
 export type Result<T> = { ok: true; status: number; data: T } | { ok: false; status: number; network: boolean; error: ApiError };
@@ -89,6 +95,8 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<Result<T>> 
 }
 
 export const api = {
+  contacts: (limit: number) => call<{ contacts: ContactItem[] }>(`/api/contacts?limit=${limit}`),
+  nudge: (contactId: string) => call<{ conversationId: string }>(`/api/contacts/${contactId}/nudge`, { method: "POST" }),
   leads: (limit: number) => call<{ leads: LeadItem[] }>(`/api/leads?limit=${limit}`),
   tickets: (limit: number) => call<{ tickets: TicketItem[] }>(`/api/tickets?limit=${limit}`),
   list: (include: string | null) =>

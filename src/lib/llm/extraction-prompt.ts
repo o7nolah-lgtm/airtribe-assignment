@@ -198,7 +198,7 @@ function describeQuestion(q: PendingQuestion | null, tickets: TicketRow[], progr
     case "clarify":
       return `Asked what exactly is wrong with: ${q.issue.summary}`;
     case "nudge":
-      return `Sent this message: "${escapeUserText(q.text)}"`;
+      return `Sent this message: "${escapeUserText(q.text)}" A yes is lead_interest; a no is decline.`;
     case "which_ticket":
       return `Asked which ticket this is about: ${q.ticketIds
         .map((id) => tickets.find((t) => t.id === id))

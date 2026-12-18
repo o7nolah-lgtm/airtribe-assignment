@@ -6,6 +6,7 @@ import type { ApiDeps } from "./deps";
 import { handle } from "./http";
 import { testKey } from "./key";
 import { listContacts, listLeads, listTickets } from "./lists";
+import { sendNudge } from "./nudge";
 
 export type IdContext = { params: Promise<{ id: string }> };
 
@@ -22,6 +23,8 @@ export function makeRoutes(deps: () => ApiDeps) {
       handle("GET /api/conversations/[id]/decisions", req, async () => listDecisions(req, (await ctx.params).id, deps())),
     leads: (req: Request) => handle("GET /api/leads", req, () => listLeads(req, deps())),
     tickets: (req: Request) => handle("GET /api/tickets", req, () => listTickets(req, deps())),
+    nudge: (req: Request, ctx: IdContext) =>
+      handle("POST /api/contacts/[id]/nudge", req, async () => sendNudge((await ctx.params).id, deps())),
     contacts: (req: Request) => handle("GET /api/contacts", req, () => listContacts(req, deps())),
   };
 }

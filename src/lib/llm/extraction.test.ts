@@ -82,7 +82,7 @@ describe("the user message built for extraction", () => {
   it("a nudge reaches the prompt as the bot's last question, word for word", () => {
     const nudge = "Hi Riya, you asked about Product Management last month. Still interested? Just reply yes or no.";
     const m = buildExtractionUserMessage({ ...input, pendingQuestion: { kind: "nudge", text: nudge } });
-    expect(m).toContain(`"bot_last_question": ${JSON.stringify(`Sent this message: "${nudge}"`)}`);
+    expect(m).toContain(`"bot_last_question": ${JSON.stringify(`Sent this message: "${nudge}" A yes is lead_interest; a no is decline.`)}`);
   });
 
   it("user text can't close our tags", () => {
