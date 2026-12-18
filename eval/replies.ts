@@ -17,7 +17,7 @@ import { PROGRAMS as SEED_PROGRAMS } from "../src/db/seed-data";
 import type { ExtractionInput } from "../src/lib/llm/extraction-prompt";
 import type { ReplyLog } from "../src/lib/llm/reply";
 
-// reply-v4 writes replies from a brief, not by rewording the draft, so there
+// reply-v4 and later write replies from a brief, not by rewording the draft, so there
 // is no "not much longer than the draft" check any more. The ratio columns
 // stay as a reference: how long replies run against the template.
 const MAX_LENGTH_RATIO = 1.6;

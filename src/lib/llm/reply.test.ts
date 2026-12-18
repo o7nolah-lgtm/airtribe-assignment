@@ -52,7 +52,25 @@ describe("templates", () => {
     expect(templateReply(input([ask(["jobRole", "experience"])]))).toBe(
       "Could you share your current role (or if you're studying) and how many years of work experience you have?",
     );
-    expect(templateReply(input([ask(["name", "email"])]))).toBe("Could you share your full name and your email, so the team can call you?");
+    expect(templateReply(input([ask(["name", "email"])]))).toBe("Could you share your full name and your email, so the team can contact you?");
+  });
+
+  // Bug: "Could you share your full name and your email, so the team can call
+  // you?" Nobody calls an email. Asking for contact details says "contact".
+  it("never says the team will call when asking for a name or email", () => {
+    for (const fields of [["name"], ["email"], ["name", "email"]] as const) {
+      for (let i = 0; i < 20; i++) expect(templateReply(input([ask([...fields])]))).not.toMatch(/\bcall\b/);
+    }
+  });
+
+  it("tells the reply writer the same: contact, not call", () => {
+    for (const fields of [["name"], ["email"], ["name", "email"]] as const) {
+      const goals = buildBrief(input([ask([...fields])])).goals.join(" ");
+      expect(goals).toMatch(/so the team can contact them/);
+      expect(goals).not.toMatch(/\bcall\b/);
+    }
+    const again = buildBrief(input([ask(["email"], { angle: true })])).goals.join(" ");
+    expect(again).not.toMatch(/\bcall\b/);
   });
 
   it("says why we need a refused detail when asking again", () => {
@@ -334,7 +352,7 @@ describe("writeReply (mocked OpenRouter)", () => {
   it("writes the reply and fills the placeholders with the real values", async () => {
     const r = await writeReply({ ...req, fetch: fakeFetch(completion({ reply: "Arre, sorry. Ticket {{ticket_1}} raise kar diya hai, team aapse jaldi baat karegi." })) });
     expect(r.text).toBe("Arre, sorry. Ticket TKT-1042 raise kar diya hai, team aapse jaldi baat karegi.");
-    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v4", tokensIn: 1200 });
+    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v5", tokensIn: 1200 });
   });
 
   it("sends the brief: language, recent chat, the user's message (as data), goal, facts, question, program facts", async () => {

@@ -24,15 +24,20 @@
   font-display: swap;
 }
 
-/* Design tokens (CLAUDE.md "UI and design"). Contrast on #000/#0D0D0D/#121212:
-   white 21/19.4/18.7, #CACACA 13/12/11.6, #999 7.4/6.9/6.6. Purple is a fill,
-   border or focus colour, never small text (4.1–4.3 on the panels). #333 is
-   for dividers only (1.5); input borders use #666 so they can be seen. */
+/* Design tokens (CLAUDE.md "UI and design"). Things are told apart by space
+   and small steps of grey, not lines: #000 chat, #0D0D0D side columns, then
+   fills #1A1A1A (fields, message box, tags, rows), #222 (bot bubble), #2A2A2A
+   (hover, selected). 1px #333 lines only between the three columns.
+   Contrast: white on #000/#0D0D0D/#1A1A1A/#222/#2A2A2A 21/19.4/17.4/15.9/14.4;
+   #CACACA 13/12/10.6/9.7/8.7; #999 7.4/6.9/6.1/5.6/5.0. White on purple 4.6.
+   Purple is a fill or focus colour, never small text (4.1–4.3 on the panels). */
 @theme {
   --color-bg: #000;
   --color-panel: #0d0d0d;
   --color-panel-2: #121212;
-  --color-panel-3: #1a1a1a; /* the open chat in the list; white on it: 17.4 */
+  --color-fill: #1a1a1a;
+  --color-bubble: #222;
+  --color-raised: #2a2a2a;
   --color-line: #333;
   --color-field: #666;
   --color-purple: #7d55ff;
@@ -61,7 +66,14 @@
   --text-md: 15px;
   --text-md--line-height: 23px;
 
+  /* Soft corners: 6 small controls, 8 buttons, 12 rows and blocks, 16
+     bubbles, 22 the message box. */
   --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
   --radius-full: 9999px;
   --shadow-*: initial;
 
@@ -94,6 +106,38 @@
     outline: none;
   }
 
+  /* Thin, quiet scrollbars: a dark thumb, no track, no arrows. Chrome and
+     Safari use the ::-webkit-scrollbar rules (Chrome ignores them once the
+     standard properties are set, and then draws arrows); Firefox has only
+     the standard ones. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #333 transparent;
+    }
+    *:hover {
+      scrollbar-color: #4d4d4d transparent;
+    }
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #333;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #4d4d4d;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
   ::selection {
     background: var(--color-purple);
     color: #fff;
@@ -104,6 +148,75 @@
   }
 }
 
+/* Motion: only where it explains a change. 120–200ms, opacity and transform
+   only, no overshoot, nothing loops but the typing dots and skeletons. Never
+   used to delay a message or hold a click. All of it is off below for
+   prefers-reduced-motion. */
+:root {
+  --motion-fast: 120ms;
+  --motion: 160ms;
+  --motion-slow: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1); /* eases out, never past the end */
+}
+
+/* Something new took this place: a saved detail, a key test result. */
+@keyframes motion-in {
+  from { opacity: 0; transform: translateY(3px); }
+}
+.motion-in {
+  animation: motion-in var(--motion) var(--motion-ease);
+}
+
+/* A tick that marks a detail as saved. */
+@keyframes motion-tick {
+  from { opacity: 0; transform: scale(0.6); }
+}
+.motion-tick {
+  animation: motion-tick var(--motion-slow) var(--motion-ease);
+}
+
+/* A count that went up: the new number rises into place. */
+@keyframes motion-count {
+  from { opacity: 0; transform: translateY(4px); }
+}
+.motion-count {
+  display: inline-block;
+  animation: motion-count var(--motion) var(--motion-ease);
+}
+
+/* A wrong key or phone number: one short shake, next to the error text. */
+@keyframes motion-shake {
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+.motion-shake {
+  animation: motion-shake var(--motion-slow) linear;
+}
+
+/* Toasts come up from below and leave the same way. */
+@keyframes motion-toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes motion-toast-out {
+  to { opacity: 0; transform: translateY(6px); }
+}
+.motion-toast-in {
+  animation: motion-toast-in var(--motion-slow) var(--motion-ease);
+}
+.motion-toast-out {
+  animation: motion-toast-out var(--motion-fast) ease-in forwards;
+}
+
+/* Loading placeholders breathe slowly. */
+@keyframes skeleton {
+  50% { opacity: 0.5; }
+}
+.skeleton {
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+
 @keyframes typing-dot {
   0%, 80%, 100% { opacity: 0.25; }
   40% { opacity: 1; }
@@ -111,6 +224,14 @@
 .typing-dot {
   animation: typing-dot 1.2s infinite ease-in-out;
 }
+
+/* Everything off: the final state shows at once. */
 @media (prefers-reduced-motion: reduce) {
-  .typing-dot { animation: none; opacity: 0.8; }
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .typing-dot { opacity: 0.8; }
 }

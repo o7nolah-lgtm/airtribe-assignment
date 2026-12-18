@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The dev badge sat over the model name in the chat list. Errors still
+  // show; this only hides the idle badge, and only in development.
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {

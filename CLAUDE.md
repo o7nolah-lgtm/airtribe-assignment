@@ -136,28 +136,57 @@ be swapped later.
 
 - Screens: chat with a conversation list, bot decision panel beside the chat,
   leads, tickets, contacts/admin, and the API key popup.
-- I pick the design references from Mobbin and put screenshots in `design/`.
-  That folder is in `.gitignore`. Never commit or ship those images.
-- The look matches airtribe.live: that is the main style reference. The Mobbin
-  screenshots in `design/` are for layout only, not style.
-- Do not copy Airtribe's logo or images, or any brand from the screenshots.
-  The app's name is plain text.
+- I pick the design references from Mobbin. Open them with the Mobbin
+  connector or the image links I give; if you can't see one, say so and stop.
+  Keep downloaded images outside the repo (or in `design/`, which is in
+  `.gitignore`). Never commit or ship them.
+- References:
+  - Colours and fonts: airtribe.live.
+  - Shape, spacing and overall style: Threads messages,
+    https://mobbin.com/screens/6a1e4dac-553e-4349-a3c1-a75ef3a42392
+  - Layout, and lead details as plain rows: Quo,
+    https://mobbin.com/screens/2f5553ef-1fe9-4532-8c2b-27a34972f07c
+  - Decision panel: Lemni,
+    https://mobbin.com/screens/9ba1be0b-e51d-43fb-8a97-00968dcb12f3
+  - Leads and tickets: Plain,
+    https://mobbin.com/screens/c30be1bd-d763-47d2-9cf6-b8e58f5abce8
+- Do not copy logos, icons, images or exact screens from Airtribe or any
+  reference. The app's name is plain text.
 - Style rules:
-  - Black `#000` background, panels `#0D0D0D` and `#121212`, 1px `#333`
-    lines instead of shadows.
-  - Square corners. Only avatars and status dots are round.
+  - Black `#000` background, side columns `#0D0D0D`. Fills step up in small
+    greys: `#1A1A1A` (fields, message box, tags, rows), `#222` (bot bubble),
+    `#2A2A2A` (hover, selected). No shadows.
+  - Separate things with space and these grey steps. 1px `#333` lines only
+    between the three columns. No outlines on bubbles, avatars, tags, cards
+    or sections. Secondary buttons are the only outlined things.
+  - Soft corners: 6px small controls, 8px buttons, 12px rows and blocks,
+    16px bubbles, 22px the message box. Avatars and status dots are round.
+  - Bubbles are as wide as their text and grouped by sender, with tighter
+    corners where they join. Purple for the user, soft grey for the bot.
+    Times sit centred between groups, not under every message.
+  - The message box is one soft filled shape with a round send icon inside
+    (white, black arrow).
   - Purple `#7D55FF` for user messages, selected and focus. Lavender
     `#EDE8FC` as a small accent.
   - One main button per screen: white with black text and a lavender arrow
-    block. Other buttons are outlined.
+    block. Other buttons are outlined. All buttons have the same shape: 36px
+    tall, 8px corners, no frame. Small actions like "Remove key" are quiet
+    text links.
+  - Use size, weight and colour to show what matters: one strong thing per
+    area.
   - Fonts, self-hosted with licences checked: Satoshi for text, Space Mono for
     ids, times and rule names, Instrument Serif for page titles only. Noto
     Sans Devanagari and Noto Sans Tamil as fallbacks.
   - Text is white, `#CACACA` or `#999`, nothing darker. Check contrast.
   - Green, amber and red only for status, always with a word next to them.
   - Dense and calm: it's a tool. No glows, gradients or big headings.
-- Do not start the UI until the rules and LLM layer are done and I have added
-  the references. If `design/` is empty, ask me.
+  - Scrollbars are thin: a dark grey rounded thumb, no track, no arrows.
+  - Motion only where it explains a change: 120 to 200ms, opacity and
+    transform only, no bounce. Nothing loops except the typing indicator and
+    skeletons. Never delay a message or block a click. All of it is off for
+    `prefers-reduced-motion`. Plain CSS, no animation library.
+- Do not start the UI until the rules and LLM layer are done and I have given
+  the references. If there are none, ask me.
 - Before coding, tell me the colours, type sizes, spacing, components and the
   layout of each screen. Build the chat screen first, then stop for review.
 - Put the most effort into the chat and the decision panel.

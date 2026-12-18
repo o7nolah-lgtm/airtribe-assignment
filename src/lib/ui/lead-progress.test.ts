@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leadProgress, standing, type ContactView } from "./lead-progress";
+import { freshFields, leadProgress, standing, type ContactView } from "./lead-progress";
 
 const PM = { id: "p-pm", name: "Product Management" };
 const base: ContactView = {
@@ -47,5 +47,21 @@ describe("standing", () => {
       { kind: "enrolled", text: "Enrolled · Data Analytics · Cohort 12" },
       { kind: "enrolled", text: "Enrolled · Data Science" },
     ]);
+  });
+});
+
+describe("freshFields", () => {
+  it("lists details that arrived or changed, not ones that stayed or went away", () => {
+    const before = { ...base, name: "Kavya Iyer", jobRole: "Analyst" };
+    const after = { ...before, email: "kavya@example.com", interestedProgram: PM, yearsExperience: 0, jobRole: null };
+    expect(freshFields(before, after)).toEqual(["email", "program", "experience"]);
+  });
+
+  it("a corrected value is fresh", () => {
+    expect(freshFields({ ...base, name: "Kavya" }, { ...base, name: "Kavya Iyer" })).toEqual(["name"]);
+  });
+
+  it("the same values in a new object are not fresh", () => {
+    expect(freshFields({ ...base, name: "Kavya Iyer" }, { ...base, name: "Kavya Iyer" })).toEqual([]);
   });
 });

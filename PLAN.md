@@ -33,6 +33,33 @@ brief; this file holds the design decisions and build order.
 - **Step 8 (committed, `4715257`):** chat screen, decision panel, key popup,
   plus the UI pass (grouped messages, "why" row, one details list with a
   status, lead checklist that marks what changed, Satoshi). Details in §7.
+- **Step 8b, chat screen restyle (not reviewed yet):** new shape language
+  from the Threads, Quo and Lemni references (CLAUDE.md "UI and design"):
+  space and grey steps instead of lines, soft corners, filled bubbles, tags
+  and fields, lines only between the three columns. Details in §7.
+- **Step 8c, motion pass and thin scrollbars (not reviewed yet):** plain
+  CSS classes in `globals.css`, all off for reduced motion. A lead detail
+  ticks off and the count rises when it's saved (`freshFields`), but only
+  for changes while the chat is open. The key popup swaps idle, testing,
+  connected and failed in one slot and now stays open on success with
+  "Done". A wrong key or phone number shakes once, with the error in text.
+  Ticket ids in the decision panel have a copy button that swaps to a check.
+  Skeletons pulse. A toast shows when a lead or ticket is created
+  (`createdNotices`: only committed decisions this screen hadn't seen).
+- **Step 8d, key popup, "chat as" and no-key box (not reviewed yet):** the
+  key popup matches the chat screen: filled key field with an eye inside,
+  models as one list ("Claude Haiku 5.5, best replies", "GPT-6 Luna, paid
+  backup", "Nemotron 3.5, free and less accurate"; ids hidden), a "Get a
+  key" link to openrouter.ai/settings/keys, focus starts in the key field,
+  Remove key is a text link. "New chat" opens "Who do you want to chat
+  as?": a new visitor (a fresh +91 9992 number), the seeded people with one
+  line each (`personas`), or any phone number. The message box is always
+  shown; without a key Send opens the key popup and keeps the draft. The
+  Next.js dev badge is off (`devIndicators: false`).
+- **Bug fix, reply-v5 (not reviewed yet):** asking for a name or email said
+  "so the team can call you"; nobody calls an email. The template and the
+  reply writer now say "contact". Offers of a call still say "call". The
+  eval hasn't been rerun on reply-v5.
 - **Sales flow (committed with step 8):** rows 28–35 and 31a in §2 (reply in
   kind, emergency, explore, suggest one program, offer a call before asking
   for contact details, respect a plain "no", stop after a question is
@@ -49,7 +76,11 @@ brief; this file holds the design decisions and build order.
   - Seed rule loosened by the sales-flow work: a duration ("about 16 weeks")
     is now allowed in a program's `format`, nowhere else. Keep or remove?
   - Hide the lead checklist in ticket-only chats?
-  - Input borders use `#666`; not confirmed.
+  - Lead rows say "not asked yet" for a missing detail, even when the bot
+    asked and the contact skipped it. Say "missing" instead, or track what
+    was asked?
+  - "Cheapest paid" for Luna was asked for, but Haiku and Luna cost the
+    same on OpenRouter (Dec 2026), so the popup says "paid backup".
   - shadcn/ui is in the stack but not used: native `<dialog>` for the popup
     and drawer, no new dependencies. Keep or switch?
 
@@ -407,8 +438,9 @@ tsx, eslint with eslint-config-next, Playwright (pre-installed).
 
 ## 7. Chat screen (step 8)
 
-- **Layout:** top bar (name, model, key status), chat list, chat, decision
-  panel. Below 1100px the panel is a drawer (`Decision` button); below 768px
+- **Layout:** chat list (app name, "Chats", new chat, the list, then model
+  and key status in a filled block at the bottom), chat, decision panel. No
+  bar across the top. Below 1100px the panel is a drawer (`Decision` button); below 768px
   the list and the chat are separate screens. The open chat is in the URL
   (`?c=<id>`).
 - **Decision panel**, top to bottom: one plain sentence built by code from the
@@ -418,13 +450,22 @@ tsx, eslint with eslint-config-next, Playwright (pre-installed).
   the quoted words), or rejected with the reason in words ("No details in
   this message." when there are none); the lead checklist as small chips
   ("Lead: 2 of 6 details now"), fields changed on this message in lavender.
+  Laid out as in Lemni: sections under small grey labels (Why, Details in
+  this message, Lead) with label/value rows, separated by space. The lead
+  rows are plain rows as in Quo: a missing one says "not asked yet" in grey,
+  one changed on this message says "new on this message" in lavender.
   Collapsed: the call (model, prompts, latency, tokens, fallbacks, error),
   failed tries (only if any), raw output. Empty sections are hidden.
   Clicking a message selects it; the latest is selected by default.
 - **Chat:** a sent message shows at once, then a typing indicator while the
   turn runs (polls every 1.2 s while busy). A failed message says why, with
   Retry (same client message id, so no duplicate), "Retry with the free
-  model" where it helps, or "Check key". Messages from the same sender are grouped, with one time per group. Bot
+  model" where it helps, or "Check key". Messages from the same sender are grouped (16px corners, 4px where they
+  join). Times are centred between groups: above the first message and above
+  a group that starts 5+ minutes later or on a new day (`timeBreaks`). A
+  wrapped bubble is fitted to its longest line. The selected message has a
+  purple bar on its outer side. The message box is one filled shape with a
+  round send icon. Bot
   messages are at most about 60 characters a line (`31em`), with no single
   word left on the last line. The open chat is in the list even before its
   first message (`?include=`), with a purple bar and a lighter row; an

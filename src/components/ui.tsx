@@ -1,23 +1,24 @@
-// Small shared pieces. Square corners, 1px lines, no shadows.
+// Small shared pieces. Soft corners, filled shapes, no outlines except on
+// secondary buttons, no shadows.
 
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export { cx };
 
-// The one main action on a screen, as on airtribe.live: white, black text, a
-// lavender block with a chevron, and a thin white frame 2px outside it.
-// Disabled (e.g. Send with nothing typed): a quiet outline instead.
+// The one main action on a screen, as on airtribe.live: white, black text and
+// a lavender block with a chevron. Same height and corners as every other
+// button. Disabled: a quiet outline instead.
 export function MainButton({ children, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
   const off = !!rest.disabled;
   return (
     <button
       {...rest}
       className={cx(
-        "inline-flex h-9 shrink-0 items-stretch text-sm font-medium",
+        "inline-flex h-9 shrink-0 items-stretch overflow-hidden rounded-md text-sm font-medium",
         off
           ? "cursor-not-allowed border border-field bg-transparent text-text-3"
-          : "bg-white text-black outline outline-1 outline-offset-2 outline-white focus-visible:outline-2 focus-visible:outline-purple",
+          : "bg-white text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple",
         className,
       )}
     >
@@ -40,8 +41,8 @@ export function OutlineButton({ children, className, ...rest }: ButtonHTMLAttrib
     <button
       {...rest}
       className={cx(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 border border-field px-2.5 text-sm text-text-2 hover:border-text-3 hover:text-text",
-        "disabled:cursor-not-allowed disabled:border-line disabled:text-text-3",
+        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3.5 text-sm text-text-2 hover:border-field hover:text-text",
+        "disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:border-line",
         className,
       )}
     >
@@ -71,7 +72,7 @@ export function Status({ tone, children }: { tone: "ok" | "warn" | "bad" | "none
 }
 
 export function Tag({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cx("inline-flex h-5 items-center border border-line px-1.5 text-2xs text-text-2", className)}>{children}</span>;
+  return <span className={cx("inline-flex h-5 items-center rounded-sm bg-fill px-1.5 text-2xs text-text-2", className)}>{children}</span>;
 }
 
 // Initials, or a person icon when we don't have a name yet.
@@ -86,7 +87,7 @@ export function Avatar({ name, size = 32 }: { name: string | null; size?: number
     <span
       aria-hidden
       style={{ width: size, height: size }}
-      className="flex shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 text-2xs font-medium text-text-2"
+      className="flex shrink-0 items-center justify-center rounded-full bg-raised text-2xs font-medium text-text-2"
     >
       {initials || (
         <svg width={size * 0.5} height={size * 0.5} viewBox="0 0 16 16" fill="none">
@@ -100,6 +101,22 @@ export function Avatar({ name, size = 32 }: { name: string | null; size?: number
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
+// For the times centred between message groups: "Today, 11:35",
+// "Yesterday, 09:02", "17 Dec, 18:40".
+export function dayTime(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  const day =
+    d.toDateString() === now.toDateString()
+      ? "Today"
+      : d.toDateString() === y.toDateString()
+        ? "Yesterday"
+        : d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return `${day}, ${time(iso)}`;
+}
+
 export function relativeDay(iso: string) {
   const d = new Date(iso);
   const now = new Date();
@@ -111,5 +128,56 @@ export function relativeDay(iso: string) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden className={cx("block bg-panel-2", className)} />;
+  return <span aria-hidden className={cx("skeleton block rounded-md bg-fill", className)} />;
+}
+
+// Plays a one-off motion class again, e.g. the shake on a second wrong try.
+export function replay(el: HTMLElement | null, cls: string) {
+  if (!el) return;
+  el.classList.remove(cls);
+  void el.offsetWidth; // restart the animation
+  el.classList.add(cls);
+}
+
+// Copies an id. The icon swaps to a check for a moment; screen readers hear
+// "Copied". If the browser refuses, it says so instead.
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function copy() {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+    timer.current = setTimeout(() => setState("idle"), 1500);
+  }
+
+  const swap = "col-start-1 row-start-1 transition-[opacity,transform] duration-150 ease-[var(--motion-ease)]";
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={label}
+        title={state === "failed" ? "Couldn't copy" : label}
+        className="grid size-6 place-items-center rounded-sm text-text-3 hover:bg-fill hover:text-text"
+      >
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden className={cx(swap, state === "copied" ? "scale-75 opacity-0" : "opacity-100")}>
+          <rect x="4" y="4" width="7.5" height="7.5" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M8.5 2.5v-.25A1.25 1.25 0 0 0 7.25 1h-5A1.25 1.25 0 0 0 1 2.25v5A1.25 1.25 0 0 0 2.25 8.5h.25" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden className={cx(swap, "text-text", state === "copied" ? "opacity-100" : "scale-75 opacity-0")}>
+          <path d="M2 6.75 5 9.5l6-6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <span role="status" className={state === "failed" ? "text-2xs text-text-3" : "sr-only"}>
+        {state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : ""}
+      </span>
+    </span>
+  );
 }

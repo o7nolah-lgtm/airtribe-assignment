@@ -171,9 +171,9 @@ function goalFor(a: Action, name: (id: string | null | undefined) => string, wai
       return `Answer what they asked about ${name(a.programId)} first, from <program_facts>: pick the one to three facts that matter most to their question, not the whole description. If <about_them> has their role, say in a few words why the program helps someone in that role.`;
     case "ASK_MISSING":
       return a.angle
-        ? "They skipped our last question. Don't repeat it the same way: ask it from another angle, lighter, or say in a few words why it helps (it lets the team suggest the right cohort, or call them)."
+        ? "They skipped our last question. Don't repeat it the same way: ask it from another angle, lighter, or say in a few words why it helps (it lets the team suggest the right cohort, or contact them)."
         : a.fields.some((f) => f === "name" || f === "email")
-          ? "Ask for the details in the question, and say it's so the team can call them. If they just shared something, acknowledge it in a few words first."
+          ? "Ask for the details in the question, and say it's so the team can contact them. If they just shared something, acknowledge it in a few words first."
           : "Ask for the details in the question. If they just shared something, acknowledge it in a few words first.";
     case "ASK_PROGRAM":
       return "Ask which program they're interested in. Name the options once, in the question.";

@@ -72,7 +72,7 @@ export const PROGRAMS: ({ slug: ProgramSlug; name: string; description: string }
   },
 ];
 
-type SeedContact = {
+export type SeedContact = {
   phone: string;
   name?: string;
   email?: string;

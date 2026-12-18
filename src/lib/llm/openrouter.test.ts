@@ -79,11 +79,11 @@ describe("callStructured: the request", () => {
     expect((fetch.calls[0]!.body as Record<string, unknown>).reasoning).toEqual(reasoning);
   });
 
-  it("the popup labels the free model as less accurate, and only that one", () => {
-    expect(MODELS.map((m) => [m.tier, m.note])).toEqual([
-      ["default", null],
-      ["backup", null],
-      ["free", "Free, less accurate. Best for a quick try."],
+  it("the popup says what each model is for, and only the free one is less accurate", () => {
+    expect(MODELS.map((m) => [m.tier, m.blurb])).toEqual([
+      ["default", "best replies"],
+      ["backup", "paid backup"], // same price as Haiku, so never "cheapest"
+      ["free", "free and less accurate"],
     ]);
   });
 

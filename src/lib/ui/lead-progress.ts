@@ -51,3 +51,13 @@ export function standing(c: ContactView): StandingTag[] {
   if (c.notInterested) tags.push({ kind: "not_interested", text: "Not interested" });
   return tags;
 }
+
+// Details that arrived or changed between two reads of the contact, for the
+// tick that shows a detail was just saved. A detail that went away (rare: a
+// lead was withdrawn) is not fresh.
+export function freshFields(prev: ContactView, next: ContactView): ProgressField[] {
+  const before = new Map(leadProgress(prev).items.map((i) => [i.field, i.value]));
+  return leadProgress(next)
+    .items.filter((i) => i.value !== null && i.value !== before.get(i.field))
+    .map((i) => i.field);
+}

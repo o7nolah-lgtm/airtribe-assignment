@@ -12,13 +12,15 @@
 // Nemotron free: 490–1,000 hidden tokens (it hit the cap); minimal doesn't
 // stop it, none does (0, ~2.8 s). Haiku doesn't reason unless asked.
 // GLM 5.3 free was the free option until its shared pool kept returning 429.
-// `short`: the name in the top bar on a phone.
-// `note`: shown under the name in the popup. The free model got 85% of eval
-// turns right (Haiku 97%) and saves some wrong values code can't catch.
+// `blurb`: the few words after the name in the popup. Backed by the step 5
+// eval: Haiku got 97% of turns right, Luna 91%, the free model 85% (and it
+// saves some wrong values code can't catch). Haiku and Luna cost the same on
+// OpenRouter (December 2026: $0.10 in, $0.50 out per million tokens), so
+// Luna is the backup, not the cheaper one.
 export const MODELS = [
-  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", short: "Haiku 5.5", tier: "default", temperature: false, reasoning: null, note: null },
-  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", short: "Luna", tier: "backup", temperature: false, reasoning: "minimal", note: null },
-  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5", short: "Nemotron", tier: "free", temperature: true, reasoning: "none", note: "Free, less accurate. Best for a quick try." },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", short: "Haiku 5.5", tier: "default", temperature: false, reasoning: null, blurb: "best replies" },
+  { id: "openai/gpt-6-luna", label: "GPT-6 Luna", short: "Luna", tier: "backup", temperature: false, reasoning: "minimal", blurb: "paid backup" },
+  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5", short: "Nemotron", tier: "free", temperature: true, reasoning: "none", blurb: "free and less accurate" },
 ] as const;
 
 const entry = (model: string) => MODELS.find((m) => m.id === model);
@@ -43,5 +45,5 @@ export const CALLS = {
   keyCheck: { timeoutMs: 10_000, maxTokens: 20 },
 } as const;
 
-export const PROMPT_VERSIONS = { extraction: "extract-v3", reply: "reply-v4" } as const;
+export const PROMPT_VERSIONS = { extraction: "extract-v3", reply: "reply-v5" } as const;
 

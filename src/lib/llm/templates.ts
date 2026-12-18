@@ -88,8 +88,9 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
   };
   const askFields = (fields: LeadField[]) => {
     const what = joinAnd(fields.map((f) => ASK_FOR[f]));
-    // Contact details are asked last, with the reason.
-    const why = fields.some((f) => f === "name" || f === "email") ? ", so the team can call you" : "";
+    // Contact details are asked last, with the reason. "Contact", not "call":
+    // nobody calls an email.
+    const why = fields.some((f) => f === "name" || f === "email") ? ", so the team can contact you" : "";
     return pick([`Could you share ${what}${why}?`, `Can you tell me ${what}${why}?`, `Could you also share ${what}${why}?`]);
   };
 

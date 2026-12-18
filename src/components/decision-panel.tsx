@@ -1,16 +1,16 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Decision } from "@/lib/client/api";
 import { modelLabel } from "@/lib/client/key-store";
 import { ruleName } from "@/lib/decide/rule-names";
 import { userMessage, type LlmErrorKind } from "@/lib/llm/errors";
 import type { ReplyLog } from "@/lib/llm/reply";
-import { leadProgress, type ContactView, type ProgressField } from "@/lib/ui/lead-progress";
+import { freshFields, leadProgress, type ContactView, type ProgressField } from "@/lib/ui/lead-progress";
 import { FIELD_WORDS, REASON_WORDS, summarize } from "@/lib/ui/summary";
 import type { AcceptedDetails } from "@/lib/validation/extraction";
 import type { LeadField } from "@/lib/validation/types";
-import { cx, Skeleton, Status, time } from "./ui";
+import { CopyButton, cx, Skeleton, Status, time } from "./ui";
 
 // What the panel is showing: a decision, or why there isn't one.
 export type PanelSubject =
@@ -68,7 +68,7 @@ export function DecisionPanel(props: {
           <DetailsList d={decision} programName={programName} />
         </>
       ) : (
-        <p className="text-md text-text-2">{placeholder(subject)}</p>
+        <p className="text-md leading-6 text-text-2">{placeholder(subject)}</p>
       )}
       {contact && <LeadChecklist contact={contact} changed={decision ? changedFields(decision) : new Set()} created={!!decision?.actions?.some((a) => a.type === "CREATE_LEAD")} />}
       {decision && subject.kind === "decision" && <Collapsed d={decision} attempts={subject.attempts} />}
@@ -92,7 +92,31 @@ function placeholder(s: PanelSubject): string {
 }
 
 function Body({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col gap-5 p-4">{children}</div>;
+  return <div className="flex flex-col gap-7 px-5 pb-6 pt-1">{children}</div>;
+}
+
+// A group of rows under a small grey label. No lines or boxes: space
+// separates the groups.
+function Section({ title, label, aside, children }: { title: ReactNode; label?: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={label ?? (typeof title === "string" ? title : undefined)} className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-xs text-text-3">{title}</h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// Label on the left, value on the right, as in a contact card.
+function Field({ k, children, mono }: { k: string; children: ReactNode; mono?: boolean }) {
+  return (
+    <div className="grid grid-cols-[92px_1fr] items-baseline gap-3">
+      <span className="text-xs text-text-3">{k}</span>
+      <span className={cx("min-w-0 break-words", mono ? "font-mono text-2xs leading-4 text-text-2" : "text-sm text-text")}>{children}</span>
+    </div>
+  );
 }
 
 // ─── The sentence: the main thing ─────────────────────────────────────────────
@@ -106,7 +130,7 @@ function Headline({ d, role, attempts, programName }: { d: Decision; role: "user
   });
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-md font-medium text-text [text-wrap:pretty]">{text}</p>
+      <p className="text-md font-medium leading-6 text-text [text-wrap:pretty]">{text}</p>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-text-3">
         <span className="font-mono">{time(d.createdAt)}</span>
         <span aria-hidden>·</span>
@@ -128,45 +152,45 @@ function Headline({ d, role, attempts, programName }: { d: Decision; role: "user
   );
 }
 
-// ─── Why: intent → rule → action, one row ─────────────────────────────────────
+// ─── Why: intent, rules, action ───────────────────────────────────────────────
 
 function Why({ d }: { d: Decision }) {
   const actions = (d.actions ?? []).map((a) => a.type);
   if (d.intents.length === 0 && d.rulesFired.length === 0 && actions.length === 0) return null;
   return (
-    <div className="flex gap-3 border-y border-line py-2.5 text-xs">
-      <span className="w-10 shrink-0 text-text-3">Why</span>
-      <p className="min-w-0 leading-5 text-text-2">
-        <span className="whitespace-nowrap font-mono text-2xs text-text">{d.intents.join(", ") || "no intent"}</span>
-        {d.rulesFired.map((r, i) => (
-          <span key={r}>
-            {i === 0 ? <Arrow /> : ", "}
-            <span className="whitespace-nowrap">
-              <span className="font-mono text-2xs text-text">{r}</span> {ruleName(r)}
+    <Section title="Why">
+      <div className="flex flex-col gap-2">
+        <Field k="Intent" mono>
+          {d.intents.join(", ") || "no intent"}
+        </Field>
+        {d.rulesFired.length > 0 && (
+          <Field k={d.rulesFired.length === 1 ? "Rule" : "Rules"}>
+            <span className="flex flex-col gap-1">
+              {d.rulesFired.map((r) => (
+                <span key={r} className="text-xs text-text-2">
+                  <span className="font-mono text-2xs text-text">{r}</span> {ruleName(r)}
+                </span>
+              ))}
             </span>
-          </span>
-        ))}
-        {actions.length > 0 && (
-          <>
-            <Arrow />
-            {actions.map((a, i) => (
-              <span key={`${a}-${i}`} className="whitespace-nowrap font-mono text-2xs text-text-3">
-                {a}
-                {i < actions.length - 1 ? ", " : ""}
-              </span>
-            ))}
-          </>
+          </Field>
         )}
-      </p>
-    </div>
+        {actions.length > 0 && (
+          <Field k={actions.length === 1 ? "Action" : "Actions"} mono>
+            {actions.join(", ")}
+          </Field>
+        )}
+        {d.tickets.map((t) => (
+          <Field key={t.publicId} k="Ticket">
+            <span className="flex items-center gap-1.5">
+              <span className="font-mono text-xs text-text">{t.publicId}</span>
+              <CopyButton text={t.publicId} label={`Copy ticket id ${t.publicId}`} />
+            </span>
+          </Field>
+        ))}
+      </div>
+    </Section>
   );
 }
-
-const Arrow = () => (
-  <span aria-label="then" className="px-1.5 text-text-3">
-    →
-  </span>
-);
 
 // ─── Details: one list, each with its status ──────────────────────────────────
 
@@ -198,25 +222,27 @@ function detailRows(d: Decision, programName: (id: string) => string): DetailRow
 function DetailsList({ d, programName }: { d: Decision; programName: (id: string) => string }) {
   if (d.outcome === "failed") return null; // nothing was read: the sentence says so
   const rows = detailRows(d, programName);
-  if (rows.length === 0) return <p className="text-xs text-text-3">No details in this message.</p>;
   return (
-    <section aria-label="Details in this message">
-      <h3 className="mb-2 text-xs text-text-3">Details in this message</h3>
-      <ul className="flex flex-col">
-        {rows.map((r) => (
-          <li key={r.key} className="flex flex-col gap-0.5 border-t border-line py-2 first:border-t-0 first:pt-0">
-            <span className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-text-3">{FIELD_WORDS[r.field]}</span>
-              <Status tone={r.status === "saved" ? "ok" : r.status === "repeated" ? "warn" : "bad"}>
-                {r.status === "saved" ? "saved" : r.status === "repeated" ? "repeated back" : `rejected: ${r.note}`}
-              </Status>
-            </span>
-            <span className="break-words text-sm text-text">{r.value}</span>
-            {r.note && r.status !== "rejected" && <span className="text-2xs text-text-3">{r.note}</span>}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Section title="Details in this message">
+      {rows.length === 0 ? (
+        <p className="text-sm text-text-3">None.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((r) => (
+            <li key={r.key} className="grid grid-cols-[92px_1fr] items-baseline gap-3">
+              <span className="text-xs text-text-3">{FIELD_WORDS[r.field]}</span>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="break-words text-sm text-text">{r.value}</span>
+                <Status tone={r.status === "saved" ? "ok" : r.status === "repeated" ? "warn" : "bad"}>
+                  {r.status === "saved" ? "saved" : r.status === "repeated" ? "repeated back" : `rejected: ${r.note}`}
+                </Status>
+                {r.note && r.status !== "rejected" && <span className="text-2xs text-text-3">{r.note}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
@@ -235,65 +261,101 @@ function changedFields(d: Decision): Set<ProgressField> {
   return new Set(ACCEPTED.filter(([k]) => accepted[k] !== undefined).map(([, f]) => FIELD_OF[f]));
 }
 
+type Fresh = { fields: Set<ProgressField>; count: boolean; created: boolean };
+const NOTHING_FRESH: Fresh = { fields: new Set(), count: false, created: false };
+
 function LeadChecklist({ contact, changed, created }: { contact: ContactView; changed: Set<ProgressField>; created: boolean }) {
   const p = leadProgress(contact);
+  // What arrived since the last poll, so a detail visibly ticks off when it's
+  // saved. Opening a chat or picking another message animates nothing.
+  const [seen, setSeen] = useState(contact);
+  const [fresh, setFresh] = useState<Fresh>(NOTHING_FRESH);
+  if (seen !== contact) {
+    setSeen(contact);
+    const before = leadProgress(seen);
+    setFresh(
+      seen.id === contact.id
+        ? { fields: new Set(freshFields(seen, contact)), count: before.have !== p.have, created: p.leadCreated && !before.leadCreated }
+        : NOTHING_FRESH,
+    );
+  }
   return (
-    <section aria-label="Lead details" className="flex flex-col gap-2 border border-line px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-text-2">
-          Lead: <span className="text-text">{p.have} of {p.total}</span> details <span className="text-text-3">now</span>
-        </span>
-        {p.leadCreated && <Status tone="ok">{created ? "created on this message" : "lead created"}</Status>}
-      </div>
-      <ul className="grid grid-cols-3 gap-1">
+    <Section
+      label={`Lead, ${p.have} of ${p.total} details`}
+      title={
+        <>
+          Lead ·{" "}
+          <span key={p.have} className={fresh.count ? "motion-count" : undefined}>
+            {p.have}
+          </span>{" "}
+          of {p.total}
+        </>
+      }
+      aside={
+        p.leadCreated && (
+          <span className={fresh.created ? "motion-in" : undefined}>
+            <Status tone="ok">{created ? "created on this message" : "lead created"}</Status>
+          </span>
+        )
+      }
+    >
+      <ul className="flex flex-col gap-2">
         {p.items.map((i) => {
           const isNew = changed.has(i.field);
+          const justSaved = fresh.fields.has(i.field);
           return (
-            <li
-              key={i.field}
-              title={i.value ?? "missing"}
-              className={cx(
-                "flex h-6 min-w-0 items-center gap-1 truncate border px-1.5 text-2xs",
-                isNew ? "border-lavender bg-lavender text-black" : i.value ? "border-line text-text-2" : "border-dashed border-line text-text-3",
-              )}
-            >
-              <span aria-hidden>{i.value ? "✓" : "–"}</span>
-              {i.label}
-              <span className="sr-only">{i.value ? `: ${i.value}` : ": missing"}{isNew ? ", changed on this message" : ""}</span>
+            <li key={i.field} className="grid grid-cols-[92px_1fr] items-baseline gap-3">
+              <span className="text-xs text-text-3">{i.label}</span>
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                {i.value ? (
+                  <>
+                    <Tick key={`t-${i.value}`} className={justSaved ? "motion-tick" : undefined} />
+                    <span
+                      key={`v-${i.value}`}
+                      className={cx("truncate text-sm text-text", i.field === "phone" && "font-mono text-xs", justSaved && "motion-in")}
+                      title={i.value}
+                    >
+                      {i.value}
+                    </span>
+                  </>
+                ) : (
+                  <span className="pl-[18px] text-sm text-text-3">not asked yet</span>
+                )}
+                {isNew && <span className="shrink-0 text-2xs text-lavender">new on this message</span>}
+              </span>
             </li>
           );
         })}
       </ul>
-      {changed.size > 0 && (
-        <p className="flex items-center gap-1.5 text-2xs text-text-3">
-          <span aria-hidden className="size-2 bg-lavender" />
-          changed on this message
-        </p>
-      )}
-    </section>
+    </Section>
   );
 }
+
+const Tick = ({ className }: { className?: string }) => (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden className={cx("shrink-0 self-center text-text-3", className)}>
+    <path d="M2 6.25 4.75 9 10 3.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 // ─── Call, failed tries, raw output: collapsed ────────────────────────────────
 
 function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <details className="group border-t border-line pt-2.5">
-      <summary className="flex cursor-pointer list-none items-center justify-between text-xs text-text-3 hover:text-text-2">
+    <details className="group">
+      <summary className="-mx-2 flex cursor-pointer list-none items-center justify-between rounded-md px-2 py-1.5 text-xs text-text-3 hover:bg-fill hover:text-text-2">
         {title}
         <span aria-hidden className="font-mono group-open:rotate-90">›</span>
       </summary>
-      <div className="mt-2.5 flex flex-col gap-1.5">{children}</div>
+      <div className="mb-2 mt-2 flex flex-col gap-1.5">{children}</div>
     </details>
   );
 }
 
 function Row({ k, children }: { k: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[84px_1fr] gap-3 text-xs">
-      <span className="text-text-3">{k}</span>
-      <span className="min-w-0 break-words font-mono text-2xs leading-4 text-text-2">{children}</span>
-    </div>
+    <Field k={k} mono>
+      {children}
+    </Field>
   );
 }
 
@@ -301,7 +363,7 @@ function Collapsed({ d, attempts }: { d: Decision; attempts: Decision[] }) {
   const reply = d.replyLog as ReplyLog | null;
   const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="-mt-3 flex flex-col">
       <Fold title="Call">
         <Row k="Model">
           {d.model ? modelLabel(d.model) : "none"}
@@ -330,7 +392,7 @@ function Collapsed({ d, attempts }: { d: Decision; attempts: Decision[] }) {
         </Fold>
       )}
       <Fold title="Raw output">
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border border-line bg-bg p-2 font-mono text-2xs text-text-2">
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-bg p-3 font-mono text-2xs text-text-2">
           {d.rawOutput ? pretty(d.rawOutput) : "none"}
         </pre>
       </Fold>
