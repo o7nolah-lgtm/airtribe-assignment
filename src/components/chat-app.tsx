@@ -7,6 +7,7 @@ import { ChatPane } from "./chat-pane";
 import { ConversationList } from "./conversation-list";
 import { KeyDialog } from "./key-dialog";
 import { Nav } from "./nav";
+import { Welcome } from "./welcome";
 import { cx, OutlineButton, Status } from "./ui";
 
 // The open chat lives in the URL (?c=<id>), so reload and the back button
@@ -48,15 +49,15 @@ export function ChatApp() {
         <div className="shrink-0 px-2 pt-2">
           <Nav current="/" />
         </div>
-        <ConversationList selectedId={chat} onSelect={(id) => open(id)} refreshToken={listToken} />
+        <ConversationList selectedId={chat} onSelect={(id) => open(id)} refreshToken={listToken} onOpenKey={openKey} />
         <KeyStatus onOpenKey={openKey} />
       </nav>
       <main className={cx("min-h-0 min-w-0 flex-1 md:flex", chat ? "flex" : "hidden")}>
         {chat ? (
           <ChatPane key={chat} conversationId={chat} onOpenKey={openKey} onTurn={refreshList} onBack={() => open(null)} />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-8">
-            <p className="max-w-xs text-center text-sm text-text-2">Pick a chat, or start a new one with New chat.</p>
+          <div className="flex flex-1 items-center justify-center overflow-y-auto p-8">
+            <Welcome onOpened={(id) => { open(id); refreshList(); }} onOpenKey={openKey} />
           </div>
         )}
       </main>

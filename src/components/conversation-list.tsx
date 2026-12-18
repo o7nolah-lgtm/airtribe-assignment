@@ -4,12 +4,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, type ConversationItem } from "@/lib/client/api";
 import { CONTACTS } from "@/db/seed-data";
 import { personas } from "@/lib/ui/personas";
+import { Welcome } from "./welcome";
 import { Avatar, cx, OutlineButton, relativeDay, replay, Skeleton, Status } from "./ui";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; items: ConversationItem[] };
 
-export function ConversationList(props: { selectedId: string | null; onSelect: (id: string) => void; refreshToken: number }) {
-  const { selectedId, onSelect, refreshToken } = props;
+export function ConversationList(props: { selectedId: string | null; onSelect: (id: string) => void; refreshToken: number; onOpenKey: () => void }) {
+  const { selectedId, onSelect, refreshToken, onOpenKey } = props;
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [picking, setPicking] = useState(false);
@@ -27,7 +28,7 @@ export function ConversationList(props: { selectedId: string | null; onSelect: (
   }, [refreshToken, retry, selectedId]);
 
   return (
-    <div className="flex min-h-0 w-full flex-col">
+    <div className="flex min-h-0 w-full flex-1 flex-col">
       <div className="flex items-center justify-between gap-3 px-5 pb-4 pt-5">
         <h1 className="flex items-baseline gap-2 font-serif text-[28px] leading-none text-text">
           Chats
@@ -67,10 +68,16 @@ export function ConversationList(props: { selectedId: string | null; onSelect: (
           </div>
         )}
         {load.kind === "ready" && load.items.length === 0 && (
-          <div className="px-3 py-6">
-            <p className="text-sm text-text">No chats yet.</p>
-            <p className="mt-1 text-xs text-text-2">Start one with New chat: pick who you are, as if they wrote to us on WhatsApp.</p>
-          </div>
+          <>
+            {/* On mobile the list is the first screen, so the welcome is here. */}
+            <div className="flex justify-center px-3 py-8 md:hidden">
+              <Welcome onOpened={onSelect} onOpenKey={onOpenKey} />
+            </div>
+            <div className="hidden px-3 py-6 md:block">
+              <p className="text-sm text-text">No chats yet.</p>
+              <p className="mt-1 text-xs text-text-2">Start one with New chat: pick who you are, as if they wrote to us on WhatsApp.</p>
+            </div>
+          </>
         )}
         {load.kind === "ready" && load.items.length > 0 && (
           <ul className="flex flex-col gap-0.5">
