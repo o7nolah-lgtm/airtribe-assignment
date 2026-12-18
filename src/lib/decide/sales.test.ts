@@ -170,11 +170,14 @@ describe("gentle, not pushy", () => {
     expect(d.conversation.pendingQuestion).toEqual({ ...waiting, skipped: 2 });
   });
 
-  it("on-topic but skipped our question: answers, then asks another way (row 34)", () => {
+  // A question of their own isn't skipping ours (Aman's chat: "how does it
+  // run? I have a full-time job" was counted as a skip).
+  it("a question of their own while we wait: answers, then asks plainly, no skip counted", () => {
     const d = run(said({ intents: ["program_question"], accepted: { programId: PM.id } }), pm, waitingOn(waiting));
     const ask = d.actions.find((a) => a.type === "ASK_MISSING");
-    expect(ask).toMatchObject({ fields: ["jobRole", "experience"], angle: true });
-    expect(d.rules).toContain("34");
+    expect(ask).toMatchObject({ fields: ["jobRole", "experience"], angle: false });
+    expect(d.rules).not.toContain("34");
+    expect(d.conversation.pendingQuestion).toEqual(waiting);
   });
 
   it("skipped twice: stops asking, lightly, and leaves the flow", () => {
@@ -272,5 +275,63 @@ describe("suggestProgram: one program from their role (pure)", () => {
 
   it("never suggests an inactive program", () => {
     expect(suggestProgram("Product Owner", [{ ...PM, active: false }, DA])).toBeNull();
+  });
+});
+
+// Bugs from Aman Gupta's and Arjun's chats (2026-12-17, 23:39 UTC).
+describe("'ok' and 'no' while we wait on details", () => {
+  const contactAsk: PendingQuestion = { kind: "fields", fields: ["name", "email"] };
+  const ready = contact({ interestedProgramId: PM.id, jobRole: "Support", yearsExperience: 4 });
+
+  it("'ok' (nothing else) after we ask for details is a yes: ask plainly, not another way", () => {
+    const d = run(said(), ready, waitingOn(contactAsk));
+    expect(types(d)).toEqual(["ASK_MISSING"]);
+    expect(d.actions[0]).toMatchObject({ fields: ["name", "email"], angle: false });
+    expect(d.rules).not.toContain("34");
+    expect(d.conversation.pendingQuestion).toEqual(contactAsk);
+  });
+
+  it("'ok sounds good' (lead interest) after a skip is still a yes: never stops asking", () => {
+    const d = run(said({ intents: ["lead_interest"] }), ready, waitingOn({ ...contactAsk, skipped: 1 }));
+    expect(types(d)).toEqual(["ASK_MISSING"]);
+    expect(d.actions[0]).toMatchObject({ angle: false });
+    expect(d.rules).not.toContain("34");
+  });
+
+  it("a question of their own after a skip: answered, and we keep asking", () => {
+    const d = run(said({ intents: ["program_question"] }), ready, waitingOn({ ...contactAsk, skipped: 1 }));
+    expect(types(d)).toEqual(["PROGRAM_INFO", "ASK_MISSING"]);
+    expect(d.rules).not.toContain("34");
+  });
+
+  it("'no' to one detail isn't 'no' to the program: says once why we need it", () => {
+    const d = run(said({ intents: ["decline"] }), contact({ ...ready, name: "Arjun" }), waitingOn({ kind: "fields", fields: ["email"] }));
+    expect(types(d)).not.toContain("RESPECT_NO");
+    expect(d.actions).toContainEqual(expect.objectContaining({ type: "ASK_MISSING", fields: ["email"], explain: ["email"] }));
+    expect(d.rules).toContain("2a");
+    expect(d.conversation.refusals).toEqual({ email: 1 });
+    expect(d.conversation.activeFlow).toBe("lead");
+  });
+
+  it("'no' again: respects it, stops asking for that detail, keeps the rest", () => {
+    const d = run(
+      said({ intents: ["decline"] }),
+      contact({ ...ready, name: "Arjun" }),
+      conversation({ activeFlow: "lead", pendingQuestion: { kind: "fields", fields: ["email"] }, refusals: { email: 1 } }),
+    );
+    expect(types(d)).toEqual(["STOP_ASKING"]);
+    expect(d.actions[0]).toMatchObject({ fields: ["email"] });
+    expect(d.contact.optOut).toBe(false);
+  });
+
+  it("'no' to two details at once refuses both", () => {
+    const d = run(said({ intents: ["decline"] }), ready, waitingOn(contactAsk));
+    expect(d.conversation.refusals).toEqual({ name: 1, email: 1 });
+    expect(types(d)).not.toContain("RESPECT_NO");
+  });
+
+  it("'no' to our offer of a call is still a plain no (row 33)", () => {
+    const d = run(said({ intents: ["decline"] }), ready, waitingOn({ kind: "offer", programId: PM.id }));
+    expect(types(d)).toEqual(["RESPECT_NO"]);
   });
 });

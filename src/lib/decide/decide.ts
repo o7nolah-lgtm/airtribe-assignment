@@ -17,6 +17,7 @@ import type {
   Decision,
   FocusLead,
   Issue,
+  Intent,
   LeadRow,
   Refusals,
   PersonDetails,
@@ -35,10 +36,14 @@ export function decide(input: DecideInput): Decision {
   // 26b. "Off-topic" that names one of our programs is a program question.
   const reading = programMeansInterest(input.understanding);
   // 31a. Engaging with the program we suggested means that program.
-  const { said, taken } = takeSuggestion(dropNoisyConfirmations(reading.said, input), input);
+  const suggestion = takeSuggestion(dropNoisyConfirmations(reading.said, input), input);
+  // 2b. A plain "no" while we wait on details refuses those details, not
+  // the program: row 2a then says why once, and stops asking after a second no.
+  const { said, refused } = noMeansRefusal(suggestion.said, input);
   const turn = startTurn(input, said);
   if (reading.reread) turn.rules.push("26b");
-  if (taken) turn.rules.push("31a");
+  if (suggestion.taken) turn.rules.push("31a");
+  if (refused) turn.rules.push("2b");
 
   // 2. Opt-out, and replies to a nudge. An opt-out doesn't stop the rest.
   handleOptOutAndNudge(turn);
@@ -169,6 +174,28 @@ function takeSuggestion(said: Said, input: DecideInput): { said: Said; taken: bo
   const program = input.programs.find((p) => p.active && p.name === q.value);
   if (!program) return { said, taken: false };
   return { said: { ...said, details: { ...said.details, accepted: { ...said.details.accepted, programId: program.id } } }, taken: true };
+}
+
+// Row 2b: we asked for details and they said a plain "no" (nothing given,
+// no issue). That refuses what we asked for; it isn't a "no" to the program.
+// Code reads the pending question and the intents, never the raw text.
+function noMeansRefusal(said: Said, input: DecideInput): { said: Said; refused: boolean } {
+  const q = input.conversation.pendingQuestion;
+  if (q?.kind !== "fields" || !said.intents.includes("decline") || input.contact.pendingNudge !== null) return { said, refused: false };
+  if (Object.keys(said.details.accepted).length > 0 || said.refusedFields.length > 0 || said.issues.length > 0) return { said, refused: false };
+  const intents = said.intents.filter((i) => i !== "decline");
+  return { said: { ...said, intents, refusedFields: [...q.fields] }, refused: true };
+}
+
+// Row 34 counts a skip only when they gave us nothing for our question and
+// nothing of their own: an off-topic line, a greeting, "later". An "ok" (no
+// intent, or interest) is a yes; a question of their own gets answered; a
+// detail, a refusal or a correction is an answer. None of those is a skip.
+const ENGAGED: readonly Intent[] = ["lead_interest", "program_question", "pricing", "course_question", "exploring", "support_issue", "ticket_status"];
+function skippedOurQuestion(said: Said): boolean {
+  if (said.intents.length === 0 || said.intents.some((i) => ENGAGED.includes(i))) return false;
+  const d = said.details;
+  return Object.keys(d.accepted).length === 0 && d.rejected.length === 0 && said.refusedFields.length === 0 && said.wrongFields.length === 0;
 }
 
 // ═══ The turn being decided ═══════════════════════════════════════════════════
@@ -650,7 +677,7 @@ function ask(turn: Turn, fields: LeadField[]) {
   // rejected value, no refusal): they skipped it. Ask it another way.
   const before = turn.input.conversation.pendingQuestion;
   const same = before?.kind === "fields" && before.fields.length === fields.length && fields.every((f) => before.fields.includes(f));
-  const angle = same && rejected.length === 0 && explain.length === 0;
+  const angle = same && rejected.length === 0 && explain.length === 0 && skippedOurQuestion(turn.said);
   // Skipped twice: stop asking. The flow ends; they can pick it up any time.
   if (angle && skippedBefore(before) >= 1) return add(turn, "34", { type: "STOP_ASKING", fields });
   add(turn, "2", { type: "ASK_MISSING", fields, rejected, explain, angle });

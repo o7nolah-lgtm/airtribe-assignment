@@ -640,9 +640,9 @@ describe("row 25: fees, dates, discounts", () => {
     const d = run(said({ intents: ["pricing"] }), contact({ name: "Riya Sharma" }), inLeadFlow(["program"]));
     expect(d.rules).toContain("25");
     expect(types(d)).toEqual(["ASK_MISSING", "DEFER_TO_TEAM"]);
-    // They skipped the program question for their own: asked another way.
-    expect(action(d, "ASK_MISSING").angle).toBe(true);
-    expect(d.conversation.pendingQuestion).toEqual({ ...askingFor(["program"]), skipped: 1 });
+    // A question of their own isn't a skip: the team answers it, we ask plainly.
+    expect(action(d, "ASK_MISSING").angle).toBe(false);
+    expect(d.conversation.pendingQuestion).toEqual(askingFor(["program"]));
   });
 });
 

@@ -315,6 +315,25 @@ describe("checkReply", () => {
     expect(check("Ha, I'm no chef. I can help with our programs or a course problem though. Anything there?", [steer])).toBeNull();
   });
 
+  // Bug: "Four years in support, nice. Got it: 4 years." The value was said twice.
+  describe("a repeated-back value is said once", () => {
+    const echo = { echo: [{ field: "experience" as const, value: 4 }] };
+    const brief = () => buildBrief(input([ask(["name", "email"])], {}, echo));
+    const c = (reply: string) => checkReply(reply, brief(), { userMessage: "4", actions: [ask(["name", "email"])] });
+
+    it("the checker rejects the value written out as well as {{echo}}", () => {
+      expect(c("Four years in support, nice. Got it: {{echo}}. What's your name and email?")).toBe("says the repeated-back value twice");
+      expect(c("4 years, nice. Got it: {{echo}}. What's your name and email?")).toBe("says the repeated-back value twice");
+      expect(c("Nice. Got it: {{echo}}. What's your name and email?")).toBeNull();
+    });
+
+    it("the writer is told {{echo}} is the acknowledgement, not to acknowledge it again", () => {
+      const goals = brief().goals.join(" ");
+      expect(goals).toMatch(/\{\{echo\}\} is your acknowledgement/);
+      expect(goals).not.toMatch(/acknowledge it in a few words/);
+    });
+  });
+
   it("the echoed values may be written out instead of {{echo}}, if all of them are there", () => {
     const echo = { echo: [{ field: "experience" as const, value: 4 }, { field: "jobRole" as const, value: "Business analyst" }] };
     const c = (reply: string) => checkReply(reply, buildBrief(input([ask(["name", "email"])], {}, echo)), { userMessage: "BA, 4 years", actions: [ask(["name", "email"])] });
@@ -398,10 +417,23 @@ describe("writeReply (mocked OpenRouter)", () => {
     expect(nearRepeat(r.text, before)).toBe(false);
   });
 
-  it("any other failed check: the template at once, no retry", async () => {
-    const fetch = fakeFetch(completion({ reply: "Ticket {{ticket_1}} raise ho gaya, 24 ghante mein fix hoga." }));
+  // Bug: "how does it run? I have a full-time job" got the template. The
+  // writer's reply asked two questions and nothing gave it a second try.
+  it("any failed check is retried once, with the reason", async () => {
+    const twoQuestions = "Ticket {{ticket_1}} is raised. Is it the OTP? Or the password?";
+    const fetch = fakeFetch(completion({ reply: twoQuestions }), completion({ reply: "Sorry about that. Ticket {{ticket_1}} is raised and the team will look into it." }));
+    const r = await writeReply({ ...req, language: "English", fetch });
+    expect(fetch.calls).toHaveLength(2);
+    expect((fetch.calls[1]!.body as { messages: { content: string }[] }).messages[1]!.content).toMatch(/<retry>\nYour last try was rejected: (more than one question|asks a question where none is wanted)/);
+    expect(r.text).toBe("Sorry about that. Ticket TKT-1042 is raised and the team will look into it.");
+    expect(r.log.fallback).toBeNull();
+    expect(r.log.retry).not.toBeNull();
+  });
+
+  it("failed twice: the template, with the second reason", async () => {
+    const fetch = fakeFetch(completion({ reply: "Ticket {{ticket_1}} raise ho gaya, 24 ghante mein fix hoga." }), completion({ reply: "Ticket {{ticket_1}}, 48 ghante." }));
     const r = await writeReply({ ...req, fetch });
-    expect(fetch.calls).toHaveLength(1);
+    expect(fetch.calls).toHaveLength(2);
     expect(r.text).toBe(templateReply(ticketTurn));
     expect(r.log.fallback).toBe("number not in the facts");
   });

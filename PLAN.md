@@ -60,6 +60,15 @@ brief; this file holds the design decisions and build order.
   "so the team can call you"; nobody calls an email. The template and the
   reply writer now say "contact". Offers of a call still say "call". The
   eval hasn't been rerun on reply-v5.
+- **Rows 2b and 34, reply echo, "chat as" list (not reviewed yet):** a
+  plain "no" while we wait on details refuses those details (row 2a), not
+  the program. Row 34 counts a skip only when they gave nothing for our
+  question and nothing of their own. The reply writer acknowledges a
+  repeated-back value once (`{{echo}}` only); a check refuses a reply that
+  writes it out again, and any failed check gets one retry before the
+  template. `GET /api/contacts` lists people for "chat as";
+  `POST /api/conversations` takes `newVisitor: true` (next free +91 99900
+  test number). 827 tests pass.
 - **Sales flow (committed with step 8):** rows 28–35 and 31a in §2 (reply in
   kind, emergency, explore, suggest one program, offer a call before asking
   for contact details, respect a plain "no", stop after a question is
@@ -122,6 +131,7 @@ Precedence (each has a test):
 | 1 | Extraction failed, timed out or failed Zod | `FALLBACK_STAY`: repeat the last question | Decision only |
 | 2 | Lead intent (or in lead flow), fields missing | `ASK_MISSING`: next 1–2 in the order program → role and experience → name and email (contact details only after interest is shown, row 32) | Valid fields on contact; rejected ones in the decision |
 | 2a | User refuses a detail ("I won't share my email") | First time: ask once more, saying why we need it. Second time: `STOP_ASKING` that detail, keep what we have, ask for the others. If they share it later, carry on (the lead is created when all six are there) | Count in `conversations.refusals`; other details on contact |
+| 2b | We asked for details and they say a plain "no" | That refuses the details we asked for (row 2a), not the program: say once why we need them, then stop asking. Never `RESPECT_NO` here | Pending question and intents only |
 | 3 | Program unclear or not in the list | `ASK_PROGRAM` with the options | Nothing |
 | 3a | Unverified values (§3), including every experience value | Saved like verified ones and **echoed back in the same reply** that asks the next question: "Got it, riya@gmail.com. Which program are you interested in?" No extra question, no waiting for a "yes". Verified values are not echoed; the lead recap shows them | Values on contact; status per value in the decision |
 | 3b | User says an echoed value is wrong and gives the right one | Later corrections replace earlier values (existing rule); echo the new one | Corrected value on contact (and on the lead if one exists) |
@@ -161,7 +171,7 @@ Precedence (each has a test):
 | 31a | Reply to a suggestion that engages ("sure, tell me", "what would I learn?") without naming another program, saying no or reporting an issue | Read as choosing that program | Program on contact |
 | 32 | Only contact details (name, email) still missing, and no interest shown yet (no `lead_interest`, no contact detail given, none asked before, no lead in focus) | `OFFER_CALL`: ask if they'd like the team to call before asking for details | Pending offer |
 | 33 | A plain "no" with nothing else, and no pending nudge | `RESPECT_NO`: stop asking, keep what they shared. Not `not_interested_at` | Pending question cleared |
-| 34 | The same question skipped (no answer, no refusal, nothing rejected) | First skip: ask it another way (`ASK_MISSING.angle`). Second skip: `STOP_ASKING`; the flow ends until they pick it up. Same for a suggestion or an offer not taken up | Skip count on the pending question |
+| 34 | The same question skipped: nothing for it and nothing of their own (an "ok" is a yes, a question of their own is answered; neither is a skip) | First skip: ask it another way (`ASK_MISSING.angle`). Second skip: `STOP_ASKING`; the flow ends until they pick it up. Same for a suggestion or an offer not taken up | Skip count on the pending question |
 | 35 | Support chat (ticket signal, ticket here, or a ticket question pending) without `lead_interest` | No lead questions: a learner with a problem isn't sold to | Nothing |
 
 - **Withdrawn leads are invisible to every rule.**

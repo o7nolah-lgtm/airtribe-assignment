@@ -39,6 +39,7 @@ export function apiFor(db: Db, extractor: Extractor, over: Partial<ApiDeps> = {}
     decisions: (id: string) => routes.decisions(new Request(url(`/api/conversations/${id}/decisions`)), ctx(id)),
     leads: (query = "") => routes.leads(new Request(url(`/api/leads${query}`))),
     tickets: (query = "") => routes.tickets(new Request(url(`/api/tickets${query}`))),
+    contacts: (query = "") => routes.contacts(new Request(url(`/api/contacts${query}`))),
   };
 }
 

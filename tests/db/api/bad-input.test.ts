@@ -53,8 +53,18 @@ describe("POST /api/conversations", () => {
   });
 
   it("says which field is wrong", async () => {
-    const r = await expectClearError(() => api().open({}), 400, "invalid_input");
+    const r = await expectClearError(() => api().open({ phone: 9876543210 }), 400, "invalid_input");
     expect(r.body!.error.message).toMatch(/^phone: /);
+  });
+
+  it("says what to send when there's neither a phone nor newVisitor", async () => {
+    const r = await expectClearError(() => api().open({}), 400, "invalid_input");
+    expect(r.body!.error.message).toMatch(/Send a phone, or newVisitor: true/);
+  });
+
+  it("refuses a phone and newVisitor together", async () => {
+    await expectClearError(() => api().open({ phone: "+919876543210", newVisitor: true }), 400, "invalid_input");
+    expect(await db.$count(contacts)).toBe(0);
   });
 });
 

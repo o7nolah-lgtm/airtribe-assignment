@@ -85,6 +85,8 @@ export type Brief = {
 // Replies that end without a question.
 const NO_QUESTION = new Set<Action["type"]>(["EMERGENCY", "RESPECT_NO", "OPT_OUT", "DECLINE_NUDGE", "ACK_LATER"]);
 
+const ACKNOWLEDGE = " If they just shared something, acknowledge it in a few words first.";
+
 export function buildBrief(input: ReplyInput): Brief {
   const draft = draftReply(input);
   const { decision, programs } = input;
@@ -93,8 +95,15 @@ export function buildBrief(input: ReplyInput): Brief {
   const waiting = decision.conversation.pendingQuestion;
   const waitingOn = actions.some((a) => a.type === "STEER" && !a.reask) ? pendingQuestionText(input) : null;
 
-  const goals = actions.map((a) => goalFor(a, name, waitingOn !== null));
-  if (decision.echo.length > 0) goals.unshift("In passing, say back what they just told you, using the placeholder {{echo}} for it, so they can correct it if it's wrong.");
+  // With a value to repeat back, {{echo}} is the only acknowledgement: a
+  // second one says the same thing twice ("4 years, nice. Got it: 4 years").
+  const echoing = decision.echo.length > 0;
+  const goals = actions.map((a) => goalFor(a, name, waitingOn !== null)).map((g) => (echoing ? g.replace(ACKNOWLEDGE, "") : g));
+  if (echoing) {
+    goals.unshift(
+      "In passing, say back what they just told you once, using the placeholder {{echo}} for it, so they can correct it if it's wrong. {{echo}} is your acknowledgement: don't mention those details any other way.",
+    );
+  }
 
   // Programs the reply talks about: their facts, and the names of the rest.
   const ids = new Set(
@@ -304,6 +313,7 @@ export function checkReply(
   const unknown = used.find((u) => !(u in brief.slots));
   if (unknown) return `unknown placeholder {{${unknown}}}`;
   const own = text.replace(SLOT, " ").replace(/[ \t]+/g, " ").trim(); // what the writer wrote itself
+  if (used.includes("echo") && echoWrittenOut(withDigits(own), brief.echoValues)) return "says the repeated-back value twice";
   if (own.length > MAX_OWN_CHARS) return "too long";
   if (TICKET_ID.test(own)) return "wrote a ticket id itself";
   if (EMAIL.test(own)) return "wrote an email itself";
@@ -349,6 +359,11 @@ export function checkReply(
   if (brief.emergency && sentences(own).length > 5) return "emergency reply too long";
   return null;
 }
+
+// Number words as digits, so "Four years" counts as writing out "4 years".
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
+const NUMBER_WORD = new RegExp(`\\b(${NUMBER_WORDS.join("|")})\\b`, "giu");
+const withDigits = (text: string) => text.replace(NUMBER_WORD, (w) => String(NUMBER_WORDS.indexOf(w.toLowerCase())));
 
 // Every echoed value is in the reply, in its own words: the digits of a
 // number, or the value itself. An email can't be written out (the email check
@@ -420,12 +435,12 @@ export async function writeReply(req: {
       });
       const written = result.value.reply.trim();
       const recentUser = recent.filter((m) => m.role === "user").map((m) => m.text);
+      // Any failed check gets one more try, told why; then the template.
       const problem = checkReply(written, brief, { userMessage: req.userMessage, actions: req.input.decision.actions, recentUser });
-      if (problem) return { text: template(), log: { ...log, fallback: problem } };
-      const filled = fillSlots(written, brief.slots);
-      const repeated = repeatOf(filled, recentBot);
-      if (!repeated) return { text: filled, log };
-      const why = `too close to an earlier reply ("${repeated.slice(0, 120)}")`;
+      const filled = problem ? null : fillSlots(written, brief.slots);
+      const repeated = filled === null ? null : repeatOf(filled, recentBot);
+      if (filled !== null && !repeated) return { text: filled, log };
+      const why = problem ?? `too close to an earlier reply ("${repeated!.slice(0, 120)}")`;
       if (attempt === 1) return { text: template(), log: { ...log, fallback: why } };
       log.retry = why;
     }

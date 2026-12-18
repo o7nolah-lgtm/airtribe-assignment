@@ -18,21 +18,34 @@ export const MAX_MESSAGE_CHARS = 2_000;
 
 // ─── Open a chat by phone ─────────────────────────────────────────────────────
 
-const openSchema = z.object({ phone: z.string("phone is required").max(32, "phone is too long") }).strict();
+const openSchema = z
+  .object({ phone: z.string("phone must be text").max(32, "phone is too long").optional(), newVisitor: z.literal(true, "newVisitor must be true").optional() })
+  .strict()
+  .refine((b) => (b.phone === undefined) !== (b.newVisitor === undefined), "Send a phone, or newVisitor: true (not both).");
 
-// Finds or creates the contact for this phone and starts a new conversation.
-// Also returns the contact's earlier conversations, newest first.
+// New visitors are numbered in the seeded people's test range (+91 99900
+// 00001 and up), never a random number that could be a real person's.
+const TEST_PREFIX = "+9199900";
+const TEST_DIGITS = 5;
+
+// Finds or creates the contact for this phone (or a new visitor) and starts
+// a new conversation. Also returns the contact's earlier conversations,
+// newest first.
 export async function openChat(req: Request, deps: ApiDeps): Promise<Response> {
-  const { phone: raw } = await readJson(req, openSchema);
-  const phone = validatePhone(raw);
-  if (!phone.ok) throw new ApiError(400, "invalid_phone", "That isn't a valid phone number. Include the country code, or use a 10-digit Indian number.");
-
+  const body = await readJson(req, openSchema);
   const { db } = deps;
-  const [contact] = await db
-    .insert(contacts)
-    .values({ phone: phone.value })
-    .onConflictDoUpdate({ target: contacts.phone, set: { updatedAt: sql`now()` } })
-    .returning({ id: contacts.id, phone: contacts.phone, name: contacts.name });
+  let contact: { id: string; phone: string; name: string | null } | undefined;
+  if (body.newVisitor) {
+    contact = await newVisitor(deps);
+  } else {
+    const phone = validatePhone(body.phone!);
+    if (!phone.ok) throw new ApiError(400, "invalid_phone", "That isn't a valid phone number. Include the country code, or use a 10-digit Indian number.");
+    [contact] = await db
+      .insert(contacts)
+      .values({ phone: phone.value })
+      .onConflictDoUpdate({ target: contacts.phone, set: { updatedAt: sql`now()` } })
+      .returning({ id: contacts.id, phone: contacts.phone, name: contacts.name });
+  }
   const [conv] = await db.insert(conversations).values({ contactId: contact!.id }).returning({ id: conversations.id, createdAt: conversations.createdAt });
   const previous = await db
     .select({ id: conversations.id, origin: conversations.origin, createdAt: conversations.createdAt, lastMessageAt: conversations.lastMessageAt })
@@ -41,6 +54,27 @@ export async function openChat(req: Request, deps: ApiDeps): Promise<Response> {
     .orderBy(desc(conversations.createdAt))
     .limit(50);
   return json({ conversation: { id: conv!.id, createdAt: conv!.createdAt }, contact: contact!, previous }, 201);
+}
+
+// The next free number after the highest one in the test range. Two at once
+// may pick the same one: the unique phone lets one through, the other tries
+// the next.
+async function newVisitor(deps: ApiDeps) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const r = await deps.db.execute<{ max: string | null }>(
+      sql`SELECT max(phone) AS max FROM contacts WHERE phone ~ ${`^\\${TEST_PREFIX}[0-9]{${TEST_DIGITS}}$`}`,
+    );
+    const last = r.rows[0]?.max ? Number(r.rows[0].max.slice(TEST_PREFIX.length)) : 0;
+    const next = last + 1;
+    if (next >= 10 ** TEST_DIGITS) throw new ApiError(503, "test_range_full", "No test numbers are left for new visitors.");
+    const [made] = await deps.db
+      .insert(contacts)
+      .values({ phone: `${TEST_PREFIX}${String(next).padStart(TEST_DIGITS, "0")}` })
+      .onConflictDoNothing({ target: contacts.phone })
+      .returning({ id: contacts.id, phone: contacts.phone, name: contacts.name });
+    if (made) return made;
+  }
+  throw new ApiError(503, "busy", "Couldn't pick a number for the new visitor. Try again.");
 }
 
 // ─── Send a message ───────────────────────────────────────────────────────────
@@ -120,11 +154,18 @@ export async function pollConversation(req: Request, rawId: string, deps: ApiDep
   const failed = await failureKinds(deps, rows.filter((m) => m.status === "failed").map((m) => m.id));
   const now = await leaseState(deps, conversationId);
   const [conv] = await deps.db
-    .select({ id: conversations.id, contactId: conversations.contactId, origin: conversations.origin, activeFlow: conversations.activeFlow })
+    .select({ id: conversations.id, contactId: conversations.contactId, origin: conversations.origin, activeFlow: conversations.activeFlow, refusals: conversations.refusals })
     .from(conversations)
     .where(eq(conversations.id, conversationId));
+  // This chat's tickets, for the ticket card in the decision panel.
+  const theirTickets = await deps.db
+    .select({ publicId: tickets.publicId, category: tickets.category, status: tickets.status, summary: tickets.summary, verified: tickets.verified })
+    .from(tickets)
+    .where(eq(tickets.conversationId, conversationId))
+    .orderBy(asc(tickets.createdAt), asc(tickets.publicId));
   return json({
     conversation: conv,
+    tickets: theirTickets,
     contact: await contactView(deps, conv!.contactId),
     processing: now.busy,
     pending: now.pending,

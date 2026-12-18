@@ -1,8 +1,9 @@
-// Leads and tickets, newest first, for their screens.
+// Leads, tickets and contacts, newest first, for their screens and the
+// "Who do you want to chat as?" picker.
 
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { contacts, leads, programs, tickets } from "@/db/schema";
+import { contacts, enrollments, leads, programs, tickets } from "@/db/schema";
 import type { ApiDeps } from "./deps";
 import { json, parse, queryObject } from "./http";
 
@@ -51,4 +52,51 @@ export async function listTickets(req: Request, deps: ApiDeps): Promise<Response
     .limit(q.limit)
     .offset(q.offset);
   return json({ tickets: rows, limit: q.limit, offset: q.offset });
+}
+
+const contactsQuery = z.object({ ...page }).strict();
+
+// People, most recently active first, with what the picker says about them:
+// enrollments, the program they asked about, leads, and whether they opted out.
+export async function listContacts(req: Request, deps: ApiDeps): Promise<Response> {
+  const q = parse(contactsQuery, queryObject(req), "query");
+  const rows = await deps.db
+    .select({
+      id: contacts.id, name: contacts.name, phone: contacts.phone, notInterestedAt: contacts.notInterestedAt,
+      interestedProgramId: contacts.interestedProgramId, interestedProgramName: programs.name, updatedAt: contacts.updatedAt,
+    })
+    .from(contacts)
+    .leftJoin(programs, eq(programs.id, contacts.interestedProgramId))
+    .orderBy(desc(contacts.updatedAt), desc(contacts.id))
+    .limit(q.limit)
+    .offset(q.offset);
+  const ids = rows.map((r) => r.id);
+  const enrolled = ids.length
+    ? await deps.db
+        .select({ contactId: enrollments.contactId, programName: programs.name, cohort: enrollments.cohort })
+        .from(enrollments)
+        .innerJoin(programs, eq(programs.id, enrollments.programId))
+        .where(inArray(enrollments.contactId, ids))
+        .orderBy(asc(programs.name))
+    : [];
+  const theirLeads = ids.length
+    ? await deps.db
+        .select({ contactId: leads.contactId, programName: programs.name, status: leads.status })
+        .from(leads)
+        .innerJoin(programs, eq(programs.id, leads.programId))
+        .where(inArray(leads.contactId, ids))
+    : [];
+  return json({
+    contacts: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      phone: r.phone,
+      notInterested: r.notInterestedAt !== null,
+      interestedProgram: r.interestedProgramId ? { id: r.interestedProgramId, name: r.interestedProgramName ?? "" } : null,
+      enrollments: enrolled.filter((e) => e.contactId === r.id).map(({ programName, cohort }) => ({ programName, cohort })),
+      leads: theirLeads.filter((l) => l.contactId === r.id).map(({ programName, status }) => ({ programName, status })),
+    })),
+    limit: q.limit,
+    offset: q.offset,
+  });
 }

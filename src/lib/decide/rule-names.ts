@@ -5,6 +5,7 @@ export const RULE_NAMES: Record<string, string> = {
   "1": "Extraction failed",
   "2": "Ask missing details",
   "2a": "Detail refused",
+  "2b": "No to a detail, not the program",
   "3": "Ask which program",
   "3a": "Repeat unverified back",
   "3b": "Repeated value corrected",
