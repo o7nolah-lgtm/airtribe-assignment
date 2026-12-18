@@ -7,10 +7,11 @@ import { ruleName } from "@/lib/decide/rule-names";
 import { userMessage, type LlmErrorKind } from "@/lib/llm/errors";
 import type { ReplyLog } from "@/lib/llm/reply";
 import { freshFields, leadProgress, type ContactView, type ProgressField } from "@/lib/ui/lead-progress";
+import { fieldState, supportTickets, type FieldState, type SupportTicket } from "@/lib/ui/panel";
 import { FIELD_WORDS, REASON_WORDS, summarize } from "@/lib/ui/summary";
 import type { AcceptedDetails } from "@/lib/validation/extraction";
 import type { LeadField } from "@/lib/validation/types";
-import { CopyButton, cx, Skeleton, Status, time } from "./ui";
+import { CopyButton, cx, Skeleton, Status, Tag, time } from "./ui";
 
 // What the panel is showing: a decision, or why there isn't one.
 export type PanelSubject =
@@ -32,12 +33,14 @@ const errorKind = (error: string | null): LlmErrorKind | null => (error ? (error
 
 export function DecisionPanel(props: {
   subject: PanelSubject;
+  history: Decision[]; // every decision in this chat
   contact: ContactView | null;
   programs: Map<string, string>;
   loading: boolean;
   error: string | null;
 }) {
-  const { subject, contact, programs, loading, error } = props;
+  const { subject, history, contact, programs, loading, error } = props;
+  const tickets = supportTickets(history);
   const programName = (id: string) => programs.get(id) ?? "an unknown program";
 
   if (error) {
@@ -70,7 +73,8 @@ export function DecisionPanel(props: {
       ) : (
         <p className="text-md leading-6 text-text-2">{placeholder(subject)}</p>
       )}
-      {contact && <LeadChecklist contact={contact} changed={decision ? changedFields(decision) : new Set()} created={!!decision?.actions?.some((a) => a.type === "CREATE_LEAD")} />}
+      {tickets && <TicketCard tickets={tickets} />}
+      {!tickets && contact && <LeadChecklist contact={contact} stateOf={(f) => fieldState(f, history)} changed={decision ? changedFields(decision) : new Set()} created={!!decision?.actions?.some((a) => a.type === "CREATE_LEAD")} />}
       {decision && subject.kind === "decision" && <Collapsed d={decision} attempts={subject.attempts} />}
     </Body>
   );
@@ -264,7 +268,8 @@ function changedFields(d: Decision): Set<ProgressField> {
 type Fresh = { fields: Set<ProgressField>; count: boolean; created: boolean };
 const NOTHING_FRESH: Fresh = { fields: new Set(), count: false, created: false };
 
-function LeadChecklist({ contact, changed, created }: { contact: ContactView; changed: Set<ProgressField>; created: boolean }) {
+function LeadChecklist(props: { contact: ContactView; stateOf: (f: LeadField) => FieldState; changed: Set<ProgressField>; created: boolean }) {
+  const { contact, stateOf, changed, created } = props;
   const p = leadProgress(contact);
   // What arrived since the last poll, so a detail visibly ticks off when it's
   // saved. Opening a chat or picking another message animates nothing.
@@ -319,7 +324,7 @@ function LeadChecklist({ contact, changed, created }: { contact: ContactView; ch
                     </span>
                   </>
                 ) : (
-                  <span className="pl-[18px] text-sm text-text-3">not asked yet</span>
+                  <span className="pl-[18px] text-sm text-text-3">{i.field === "phone" ? "not asked yet" : stateOf(i.field)}</span>
                 )}
                 {isNew && <span className="shrink-0 text-2xs text-lavender">new on this message</span>}
               </span>
@@ -336,6 +341,30 @@ const Tick = ({ className }: { className?: string }) => (
     <path d="M2 6.25 4.75 9 10 3.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+// A support-only chat: its tickets, not the lead checklist.
+function TicketCard({ tickets }: { tickets: SupportTicket[] }) {
+  return (
+    <Section title={tickets.length > 1 ? "Tickets" : "Ticket"}>
+      {tickets.length === 0 ? (
+        <p className="text-sm text-text-3">No ticket raised in this chat yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {tickets.map((t, i) => (
+            <li key={t.publicId ?? i} className="flex flex-col gap-1.5 rounded-lg bg-fill p-3">
+              <span className="flex items-center gap-1.5">
+                <span className="font-mono text-xs text-text">{t.publicId}</span>
+                <Tag className="bg-raised capitalize">{t.category}</Tag>
+              </span>
+              <span className="break-words text-sm text-text">{t.summary}</span>
+              <Status tone={t.verified ? "ok" : "warn"}>{t.verified ? "Verified learner" : "Unverified"}</Status>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
 
 // ─── Call, failed tries, raw output: collapsed ────────────────────────────────
 

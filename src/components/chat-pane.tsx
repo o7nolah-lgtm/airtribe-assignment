@@ -192,7 +192,7 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
 
   const contact = poll?.contact ?? null;
   const panel = (
-    <DecisionPanel subject={subject} contact={contact} programs={decisions?.programs ?? new Map()} loading={!poll && !loadError} error={decisionsError} />
+    <DecisionPanel subject={subject} history={decisions?.list ?? []} contact={contact} programs={decisions?.programs ?? new Map()} loading={!poll && !loadError} error={decisionsError} />
   );
 
   return (
