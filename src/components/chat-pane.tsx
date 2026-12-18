@@ -7,6 +7,7 @@ import { FREE_MODEL, type ModelId } from "@/lib/llm/config";
 import type { LlmErrorKind } from "@/lib/llm/errors";
 import { groupPlaces, timeBreaks } from "@/lib/ui/groups";
 import { standing } from "@/lib/ui/lead-progress";
+import { shownMessages } from "@/lib/ui/messages";
 import { createdNotices, type Notice } from "@/lib/ui/toasts";
 import { Composer } from "./composer";
 import { DecisionPanel, type PanelSubject } from "./decision-panel";
@@ -99,7 +100,7 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
 
   const rows: Row[] = useMemo(() => {
     const byId = new Map(locals.map((l) => [l.clientMessageId, l]));
-    const server = (poll?.messages ?? []).map((m: ServerMessage): Row => {
+    const server = shownMessages(poll?.messages ?? [], !!poll?.processing).map((m: ServerMessage): Row => {
       const local = m.clientMessageId ? byId.get(m.clientMessageId) : undefined;
       const retrying = local?.state === "sending";
       return {
@@ -366,7 +367,6 @@ function MessageRow(props: {
           {row.body}
         </div>
       </div>
-      {user && row.sending && !row.error && place.last && <span className="mr-1 mt-1 text-2xs text-text-3">Sending…</span>}
       {row.error && (
         <div role="alert" className={cx(width, "mt-2 flex flex-col gap-1.5 rounded-lg bg-fill px-3.5 py-2.5")}>
           <Status tone="bad">Not sent · {row.error.ui.title}</Status>

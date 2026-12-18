@@ -19,6 +19,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:deploy": "tsx scripts/deploy-db.ts",
+    "db:reset-demo": "tsx scripts/reset-demo.ts",
     "db:reset": "docker compose down -v && docker compose up -d --wait db && npm run db:migrate && npm run db:seed",
     "fonts": "tsx scripts/fonts.ts"
   },

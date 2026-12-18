@@ -48,6 +48,16 @@ export function decide(input: DecideInput): Decision {
   // 2. Opt-out, and replies to a nudge. An opt-out doesn't stop the rest.
   handleOptOutAndNudge(turn);
 
+  // 21. An opt-out ends the turn: nothing is asked, the pending question is
+  // cleared. A problem in the same message still gets its ticket, filed
+  // without a clarifying question.
+  if (turn.contact.optOut) {
+    turn.noQuestions = true;
+    handleTickets(turn);
+    turn.question = null;
+    return finish(turn);
+  }
+
   // 33. A plain "no" outside a nudge: respect it. Stop asking, keep what
   // they shared, and don't mark them as not interested for good.
   if (turn.actions.length === 0 && respectNo(turn)) {
@@ -91,7 +101,7 @@ export function decide(input: DecideInput): Decision {
   // reply in kind. Off-topic: steer back. An emergency reply already says
   // what we can help with.
   const inKind = turn.actions.length === 0 && !said.intents.includes("off_topic");
-  if (inKind) add(turn, "28", { type: "GREET" });
+  if (inKind) add(turn, "28", wrappingUp(turn) ? { type: "GREET", done: true } : { type: "GREET" });
   else if (!emergency && (said.intents.includes("off_topic") || turn.actions.length === 0)) add(turn, "26", { type: "STEER", reask: false });
 
   return finish(turn);
@@ -114,6 +124,13 @@ function respectNo(turn: Turn): boolean {
     said.refusedFields.length === 0 && // a "no" to one detail is row 2a
     Object.keys(said.details.accepted).length === 0
   );
+}
+
+// Row 28: a hello, "ok" or "thanks" once the work in this chat is done (a
+// lead we're discussing, or a ticket raised here) and nothing is pending:
+// close warmly instead of starting over. Read from the saved state.
+function wrappingUp(turn: Turn): boolean {
+  return turn.input.conversation.pendingQuestion === null && (turn.focusLead !== null || turn.ticketsHere.length > 0);
 }
 
 // Off-topic, perhaps with a greeting, and nothing else: no details, no issue,
@@ -222,6 +239,7 @@ type Turn = {
   refusals: Refusals;
   focus: FocusLead;
   ticketsCreated: number;
+  noQuestions?: boolean; // after an opt-out: file, never ask
 };
 
 const LEAD_INTENTS = ["lead_interest", "program_question"] as const;
@@ -382,7 +400,7 @@ function handleIssue(turn: Turn, issue: Issue) {
     if (turn.ticketsHere.length === 1) {
       return add(turn, "17", { type: "UPDATE_TICKET", ticketId: turn.ticketsHere[0]!.id, details: issue.details });
     }
-    if (turn.ticketsHere.length > 1) {
+    if (turn.ticketsHere.length > 1 && !turn.noQuestions) {
       const ticketIds = turn.ticketsHere.map((t) => t.id);
       if (turn.actions.some((a) => a.type === "ASK_WHICH_TICKET")) return;
       add(turn, "17", { type: "ASK_WHICH_TICKET", ticketIds });
@@ -392,7 +410,7 @@ function handleIssue(turn: Turn, issue: Issue) {
   }
 
   // A new issue. Too vague to file: ask one question first (row 13).
-  if (issue.vague && turn.question === null) {
+  if (issue.vague && turn.question === null && !turn.noQuestions) {
     const pendingIssue = toPendingIssue(issue);
     add(turn, "13", { type: "ASK_CLARIFY", issue: pendingIssue });
     turn.question = { kind: "clarify", issue: pendingIssue };
@@ -450,6 +468,7 @@ function answerWhichTicket(turn: Turn, pending: Extract<PendingQuestion, { kind:
     add(turn, "17", { type: "UPDATE_TICKET", ticketId: picked, details: joinDetails(pending.details, answer?.details) });
     return;
   }
+  if (turn.noQuestions) return;
   add(turn, "17", { type: "ASK_WHICH_TICKET", ticketIds: pending.ticketIds });
   // (handleIssue won't add a second one: see below.)
   turn.question = pending;

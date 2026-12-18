@@ -2,7 +2,7 @@
 // Plain reads: inside the turn's transaction they run after the locks, so
 // they see the latest committed state.
 
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { contacts, conversations, enrollments, leads, messages, nudges, programs, tickets } from "@/db/schema";
 import type { ContactState, ConversationState, LeadRow, TicketRow } from "../decide/types";
@@ -109,8 +109,10 @@ export const toTicketRow = (t: typeof tickets.$inferSelect): TicketRow => ({
   summary: t.summary,
 });
 
-// The chat before the batch, oldest first, for the extractor's context.
-export async function recentChat(q: Q, conversationId: string, beforeMessageId: number, limit = 6) {
+// The chat before the batch, oldest first: the reply writer gets all of it,
+// the extractor the last 6 (RECENT_LIMIT in its prompt).
+export const RECENT_MESSAGES = 12;
+export async function recentChat(q: Q, conversationId: string, beforeMessageId: number, limit = RECENT_MESSAGES) {
   const rows = await q
     .select({ role: messages.role, body: messages.body })
     .from(messages)
@@ -118,4 +120,30 @@ export async function recentChat(q: Q, conversationId: string, beforeMessageId: 
     .orderBy(desc(messages.id))
     .limit(limit);
   return rows.reverse().map((r) => ({ role: r.role, text: r.body }));
+}
+
+// The last few messages of this contact's earlier conversations, oldest
+// first. Found through this conversation, so it runs with the other reads.
+export const EARLIER_MESSAGES = 4;
+export async function earlierChat(db: Db, conversationId: string) {
+  const rows = await db
+    .select({ role: messages.role, body: messages.body })
+    .from(messages)
+    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+    .where(
+      and(
+        eq(conversations.contactId, sql`(SELECT contact_id FROM conversations WHERE id = ${conversationId})`),
+        ne(messages.conversationId, conversationId),
+        inArray(messages.status, ["processed", "template", "final"]),
+      ),
+    )
+    .orderBy(desc(messages.id))
+    .limit(EARLIER_MESSAGES);
+  return rows.reverse().map((r) => ({ role: r.role, text: r.body }));
+}
+
+// The earlier chat is context only while this one is new: nothing from the
+// person here yet.
+export function earlierContext<T>(recent: { role: "user" | "bot" }[], earlier: T[]): T[] {
+  return recent.some((m) => m.role === "user") ? [] : earlier;
 }

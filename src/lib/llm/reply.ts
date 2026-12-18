@@ -16,7 +16,7 @@ import { escapeUserText } from "./extraction-prompt";
 import { describeExperience, FIELD_LABELS, formatValue } from "./format";
 import type { LeadField } from "../validation/types";
 import { callStructured, type FetchLike } from "./openrouter";
-import { draftReply, fillSlots, greeting, nearRepeat, pendingQuestionText, SLOT, templateReply, type ReplyInput } from "./templates";
+import { blockLines, draftReply, fillSlots, greeting, nearRepeat, pendingQuestionText, SLOT, templateReply, type ReplyInput } from "./templates";
 
 export const REPLY_SYSTEM_PROMPT = `You are Airtribe's assistant, chatting with someone on Airtribe's website the way a good salesperson chats on WhatsApp: warm, quick, human. Airtribe runs live online programs for working professionals and students. You help with two things only: our programs (and joining one), and problems learners have with a course they're enrolled in.
 
@@ -32,7 +32,8 @@ You get:
 - <facts>: what the reply must say, in your own words. Every {{placeholder}} in it must appear exactly once, written exactly as it is: code puts the real values there (ticket ids, the person's details, lists). Never write an id, email or phone number yourself.
 - <question>: the one question to end on, in your own words, or a note on whether to ask one.
 - <program_facts>: the only things you may say about our programs. If they ask something these don't cover (fees, dates, discounts, jobs, anything else), say the team will confirm it.
-- <about_them>: what they've told us. Use it: connect the program to their work.
+- <about_them>: what we know about them: their name, what they've told us, whether they're already a lead, their open tickets. Use it: connect the program to their work. Never ask for anything listed there. Use their name now and then, not in every reply.
+- <earlier_chat> (sometimes): the end of an earlier conversation with them, older than <recent_chat>. Background only.
 - <language>: write in this language and script. Hinglish gets Hinglish in Latin script, Hindi gets Devanagari, English gets English.
 
 Style:
@@ -100,8 +101,7 @@ export function buildBrief(input: ReplyInput): Brief {
   // With a value to repeat back, {{echo}} is the only acknowledgement: a
   // second one says the same thing twice ("4 years, nice. Got it: 4 years").
   const echoing = decision.echo.length > 0;
-  const greet = greetGoal(input);
-  const goals = actions.map((a) => (a.type === "GREET" ? greet : goalFor(a, name, waitingOn !== null))).map((g) => (echoing ? g.replace(ACKNOWLEDGE, "") : g));
+  const goals = actions.map((a) => (a.type === "GREET" ? greetGoal(input, a.done === true) : goalFor(a, name, waitingOn !== null))).map((g) => (echoing ? g.replace(ACKNOWLEDGE, "") : g));
   const echo = decision.echo.map((e) => ({ field: e.field, value: formatValue(e.field, e.value, programs) }));
   if (echoing) {
     const list = echo.map((e) => `${FIELD_LABELS[e.field].toLowerCase()}: ${escapeUserText(e.value)}`).join("; ");
@@ -135,10 +135,14 @@ export function buildBrief(input: ReplyInput): Brief {
   const a = input.about ?? {};
   const aboutThem =
     [
+      a.name ? `Name: ${a.name}` : null,
+      a.hasEmail ? "Email: we have it" : null,
       a.jobRole ? `Current role: ${a.jobRole}` : null,
       typeof a.yearsExperience === "number" ? `Experience: ${describeExperience(a.yearsExperience)}` : null,
       a.programId ? `Interested in: ${name(a.programId)}` : null,
       a.enrolledIn?.length ? `Enrolled in: ${a.enrolledIn.map(name).join(", ")}` : null,
+      a.leadIn?.length ? `Already a lead for: ${a.leadIn.map(name).join(", ")} (the team will reach out)` : null,
+      a.openTickets?.length ? `Open tickets: ${a.openTickets.join("; ")}` : null,
     ]
       .filter((x) => x !== null)
       .join("\n") || "Nothing yet.";
@@ -146,7 +150,11 @@ export function buildBrief(input: ReplyInput): Brief {
   // A hello gets a question; a "thanks" or "bye" may not. The writer decides.
   const greetOnly = actions.length > 0 && actions.every((x) => x.type === "GREET");
   const questionRule: QuestionRule =
-    draft.asks.length > 0 && !greetOnly ? "required" : actions.some((x) => NO_QUESTION.has(x.type)) ? "none" : "optional";
+    draft.asks.length > 0 && !greetOnly
+      ? "required"
+      : actions.some((x) => NO_QUESTION.has(x.type) || (x.type === "GREET" && x.done))
+        ? "none"
+        : "optional";
 
   return {
     goals,
@@ -166,7 +174,10 @@ export function buildBrief(input: ReplyInput): Brief {
 
 // A hello from someone we know: their first name; a learner is asked about
 // their course instead of being told about our programs.
-function greetGoal(input: ReplyInput): string {
+function greetGoal(input: ReplyInput, done: boolean): string {
+  if (done) {
+    return "What we were doing in this chat is done (see <about_them>), and they're saying ok, thanks or bye. Close warmly in one short sentence and say they can message here any time. No question; don't start over or offer anything new.";
+  }
   const { first, courses } = greeting(input);
   const leaving = "If they're leaving or saying thanks, wish them well and stop there.";
   const name = first ? ` Greet them by their first name, ${escapeUserText(first)}.` : "";
@@ -245,8 +256,12 @@ function goalFor(a: Action, name: (id: string | null | undefined) => string, wai
   }
 }
 
-export function buildWriterMessage(b: Brief, req: { language: string; userMessage: string; recent: { role: string; text: string }[]; retry?: string }): string {
-  const recent = req.recent.map((m) => `${m.role}: ${escapeUserText(m.text.slice(0, 500))}`).join("\n");
+export function buildWriterMessage(
+  b: Brief,
+  req: { language: string; userMessage: string; recent: { role: string; text: string }[]; earlier?: { role: string; text: string }[]; retry?: string },
+): string {
+  const lines = (ms: { role: string; text: string }[]) => ms.map((m) => `${m.role}: ${escapeUserText(m.text.slice(0, 500))}`).join("\n");
+  const recent = lines(req.recent);
   const question =
     b.questionRule === "required"
       ? b.question!
@@ -255,6 +270,7 @@ export function buildWriterMessage(b: Brief, req: { language: string; userMessag
         : "None required. You may end with one short, open question, but don't ask for any of their details.";
   return [
     `<language>${escapeUserText(req.language)}</language>`,
+    ...(req.earlier?.length ? [`<earlier_chat>\n(an earlier conversation, older)\n${lines(req.earlier)}\n</earlier_chat>`] : []),
     `<recent_chat>\n${recent || "(this is the first message)"}\n</recent_chat>`,
     `<user_message>\n${escapeUserText(req.userMessage)}\n</user_message>`,
     `<goal>\n${b.goals.join("\n")}\n</goal>`,
@@ -272,6 +288,7 @@ export function buildWriterMessage(b: Brief, req: { language: string; userMessag
 const MAX_REPLY_CHARS = 1_200;
 const MAX_OWN_CHARS = 700; // outside placeholders: room to answer, not to lecture
 const OFF_TOPIC_MAX_CHARS = 320;
+const SHORT_QUESTION = 60;
 const OFF_TOPIC_MAX_SENTENCES = 3;
 const TICKET_ID = /\bTKT-\d+\b/i;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
@@ -354,7 +371,10 @@ export function checkReply(
   if (brief.questionRule === "required" && !(questionMarks >= 1 && endsOnQuestion)) return "doesn't end on the question";
   if (brief.questionRule === "none" && questionMarks > 0) return "asks a question where none is wanted";
   if (questionMarks > 1) return "more than one question";
-  if (questionMarks === 1 && !endsOnQuestion) return "the question isn't at the end";
+  // With no question required, a short one in passing ("Ugh, still stuck on
+  // loading?") is fine anywhere.
+  const shortAside = brief.questionRule === "optional" && sentences(own).some((s) => /[?？]/.test(s) && s.length <= SHORT_QUESTION);
+  if (questionMarks === 1 && !endsOnQuestion && !shortAside) return "the question isn't at the end";
   if ((own.match(/!/g) ?? []).length > 1) return "more than one exclamation mark";
 
   // Nothing the facts don't say: links, prices, percentages, dates, numbers.
@@ -442,7 +462,7 @@ export async function writeReply(req: {
         model: req.model,
         messages: [
           { role: "system", content: REPLY_SYSTEM_PROMPT },
-          { role: "user", content: buildWriterMessage(brief, { language: req.language, userMessage: req.userMessage, recent, retry: log.retry ?? undefined }) },
+          { role: "user", content: buildWriterMessage(brief, { language: req.language, userMessage: req.userMessage, recent, earlier: req.input.earlier, retry: log.retry ?? undefined }) },
         ],
         schemaName: "reply",
         schema: replySchema,
@@ -462,7 +482,7 @@ export async function writeReply(req: {
       const recentUser = recent.filter((m) => m.role === "user").map((m) => m.text);
       // Any failed check gets one more try, told why; then the template.
       const problem = checkReply(written, brief, { userMessage: req.userMessage, actions: req.input.decision.actions, recentUser });
-      const filled = problem ? null : fillSlots(written, brief.slots);
+      const filled = problem ? null : fillSlots(blockLines(written), brief.slots);
       const repeated = filled === null ? null : repeatOf(filled, recentBot);
       if (filled !== null && !repeated) return { text: filled, log };
       const why = problem ?? `too close to an earlier reply ("${repeated!.slice(0, 120)}")`;

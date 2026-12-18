@@ -22,7 +22,7 @@ import type { LlmSettings } from "../llm/settings";
 import { templateReply, type ReplyInput } from "../llm/templates";
 import { applyDecision, LeadConflict } from "./apply";
 import { logLlm } from "../llm/log";
-import { loadLockedState, loadState, recentChat, type Q, type Tx } from "./state";
+import { earlierChat, earlierContext, loadLockedState, loadState, recentChat, type Q, type Tx } from "./state";
 import { LEASE_SECONDS, roomForAnotherTurn } from "./timing";
 
 export type PipelineDeps = {
@@ -222,7 +222,13 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
   // 1. Extraction, outside any transaction. The reads before it go at once.
   // The chat before the batch can't change while we hold the lease, so the
   // reply reuses it.
-  const [before, recent] = await Promise.all([loadState(db, conversationId), recentChat(db, conversationId, ids[0]!)]);
+  const [before, recentRows, earlierRows] = await Promise.all([
+    loadState(db, conversationId),
+    recentChat(db, conversationId, ids[0]!),
+    earlierChat(db, conversationId),
+  ]);
+  const recent = recentRows;
+  const earlier = earlierContext(recentRows, earlierRows);
   const extractStart = Date.now();
   const outcome = await deps.extractor.extract({
     key: settings.key,
@@ -264,7 +270,7 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
   let committed: Awaited<ReturnType<typeof commitTurn>> | null = null;
   for (let attempt = 0; attempt < 2 && !committed; attempt++) {
     try {
-      committed = await commitTurn(deps, { conversationId, token, ids, understanding, log: outcome.log, recent });
+      committed = await commitTurn(deps, { conversationId, token, ids, understanding, log: outcome.log, recent, earlier });
     } catch (err) {
       if (!(err instanceof LeadConflict) || attempt === 1) throw err;
     }
@@ -295,7 +301,7 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
 
 async function commitTurn(
   deps: PipelineDeps,
-  t: { conversationId: string; token: string; ids: number[]; understanding: Understanding; log: ExtractionLog; recent: ReplyInput["recent"] },
+  t: { conversationId: string; token: string; ids: number[]; understanding: Understanding; log: ExtractionLog; recent: ReplyInput["recent"]; earlier: ReplyInput["earlier"] },
 ) {
   return deps.db.transaction(async (tx) => {
     // Lock order: conversation (the fence), then contact (the state read).
@@ -345,8 +351,18 @@ async function commitTurn(
       createdTicketIds: applied.createdTicketIds,
       previousQuestion: state.conversation.pendingQuestion,
       recent: t.recent,
+      earlier: t.earlier,
       about: {
         name: decision.contact.clear.includes("name") ? null : (decision.contact.set.name ?? c.name),
+        hasEmail: !decision.contact.clear.includes("email") && (decision.contact.set.email ?? c.email) !== null,
+        leadIn: [
+          ...c.leads.filter((l) => l.status === "active").map((l) => l.programId),
+          ...decision.actions.flatMap((a) => (a.type === "CREATE_LEAD" ? [a.lead.programId] : a.type === "MOVE_LEAD" ? [a.toProgramId] : [])),
+        ],
+        openTickets: [
+          ...c.openTickets.map((x) => x.summary),
+          ...decision.actions.flatMap((a) => (a.type === "CREATE_TICKET" ? [a.summary] : [])),
+        ],
         jobRole: decision.contact.set.jobRole ?? c.jobRole,
         yearsExperience: decision.contact.set.yearsExperience ?? c.yearsExperience,
         programId: decision.contact.interestedProgramId ?? c.interestedProgramId,

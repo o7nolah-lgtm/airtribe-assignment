@@ -22,7 +22,15 @@ export type ReplyInput = {
   // writer, and replies not to repeat.
   recent?: { role: "user" | "bot"; text: string }[];
   // What the person has told us (after this turn), so the writer can use it.
-  about?: { name?: string | null; jobRole?: string | null; yearsExperience?: number | null; programId?: string | null; enrolledIn?: string[] };
+  // From an earlier conversation with them, oldest first: only when this
+  // chat is new.
+  earlier?: { role: "user" | "bot"; text: string }[];
+  about?: {
+    name?: string | null;
+    hasEmail?: boolean;
+    leadIn?: string[]; //      programs they're already a lead for
+    openTickets?: string[]; // summaries of their open tickets
+ jobRole?: string | null; yearsExperience?: number | null; programId?: string | null; enrolledIn?: string[] };
 };
 
 // ─── Words ────────────────────────────────────────────────────────────────────
@@ -213,6 +221,11 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
         );
         break;
       case "GREET": {
+        if (a.done) {
+          tone(pick(["Glad I could help.", "You're all set.", "Happy to help."]));
+          say("If anything else comes up, just message here.");
+          break;
+        }
         const { first, courses } = greeting(input);
         const who = first ?? "there";
         tone(pick([`Hi ${who}.`, first ? `Hello ${first}.` : "Hello.", `Hey ${who}, good to see you.`]));
@@ -301,6 +314,11 @@ const changeLabel = (key: string) =>
   key === "yearsExperience" ? FIELD_LABELS.experience : key === "jobRole" ? FIELD_LABELS.jobRole : FIELD_LABELS[key as "name" | "email"];
 
 // ─── Slots ────────────────────────────────────────────────────────────────────
+
+// The lead summary and the ticket list stand on their own lines, whatever
+// the writer put around them.
+const BLOCK = /[ \t]*\n?[ \t]*\{\{(recap|ticket_list)\}\}[ \t]*\n?[ \t]*/g;
+export const blockLines = (text: string) => text.replace(BLOCK, "\n{{$1}}\n").replace(/\n{3,}/g, "\n\n").trim();
 
 export const SLOT = /\{\{([a-z0-9_]+)\}\}/g;
 

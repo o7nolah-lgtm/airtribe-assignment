@@ -256,9 +256,10 @@ describe("checkReply", () => {
     expect(check("Nice? What do you do?", a)).toBe("more than one question");
   });
 
-  it("an optional question must be at the end", () => {
+  it("an optional question: short ones anywhere, long ones at the end", () => {
     const update: Action = { type: "UPDATE_LEAD", leadId: "lead-pm", changes: { jobRole: "PM" } };
-    expect(check("Updated your role? Done.", [update])).toBe("the question isn't at the end");
+    expect(check("Updated your role? Done.", [update])).toBeNull();
+    expect(check("Did you want me to change your current role to PM on the details I have for you? Done.", [update])).toBe("the question isn't at the end");
     expect(check("Done, I've updated your role. Anything else?", [update])).toBeNull();
     expect(check("Done, I've updated your role.", [update])).toBeNull();
   });
@@ -362,7 +363,7 @@ describe("writeReply (mocked OpenRouter)", () => {
   it("writes the reply and fills the placeholders with the real values", async () => {
     const r = await writeReply({ ...req, fetch: fakeFetch(completion({ reply: "Arre, sorry. Ticket {{ticket_1}} raise kar diya hai, team aapse jaldi baat karegi." })) });
     expect(r.text).toBe("Arre, sorry. Ticket TKT-1042 raise kar diya hai, team aapse jaldi baat karegi.");
-    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v6", tokensIn: 1200 });
+    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v7", tokensIn: 1200 });
   });
 
   it("sends the brief: language, recent chat, the user's message (as data), goal, facts, question, program facts", async () => {

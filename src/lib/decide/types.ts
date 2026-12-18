@@ -151,7 +151,7 @@ export type Action =
   | { type: "DEFER_TO_TEAM"; topic: "pricing" | "course" } //          rows 25, 25a
   | { type: "STEER"; reask: boolean } //  rows 26, 26a: reask = ask the pending question again
   | { type: "TICKET_STATUS"; ticketIds: string[] } //                   row 27
-  | { type: "GREET" } //                                                row 28
+  | { type: "GREET"; done?: true } //      done: the lead or ticket here is done; close, don't restart                                                row 28
   | { type: "EMERGENCY" } //                                            row 29
   | { type: "EXPLORE" } //               row 30: unsure, role unknown: ask about their work
   | { type: "SUGGEST_PROGRAM"; programId: string } // row 31: unsure, role known: suggest one
