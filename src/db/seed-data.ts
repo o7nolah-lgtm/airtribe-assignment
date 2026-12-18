@@ -8,14 +8,15 @@ export type ProgramSlug =
   | "backend-engineering"
   | "frontend-engineering";
 
-// `audience`, `curriculum`, `format`: what the bot may say, taken from
-// Airtribe's public program pages (read 2026-12-18). Paraphrased; no fees,
-// dates, discounts or job or salary claims. The site has pages for Product
-// Management ("AI-First Product Management Launchpad") and for software
-// engineering ("AI-First Software Engineering Launchpad", used here for
-// Backend Engineering, its backend track). It has none for Data Analytics,
-// Data Science or Frontend Engineering, so those have no facts: the bot says
-// the team will share the details.
+// What the bot may say about each program. Every statement was checked
+// against airtribe.live on 2026-12-18:
+//   Product Management  /courses/product-management-launchpad
+//   Backend Engineering /courses/backend-engineering-launchpad ("AI-First
+//                       Software Engineering")
+// Anything not found on those pages was removed. The site has no page for
+// Data Analytics, Data Science or Frontend Engineering, so those say nothing
+// beyond their name and the team shares the details. No fees or dates (the
+// pages list them; the team confirms them), no job or salary claims.
 export type ProgramFacts = { audience: string | null; curriculum: string | null; format: string | null };
 
 export const PROGRAMS: ({ slug: ProgramSlug; name: string; description: string } & ProgramFacts)[] = [
@@ -23,19 +24,16 @@ export const PROGRAMS: ({ slug: ProgramSlug; name: string; description: string }
     slug: "product-management",
     name: "Product Management",
     description:
-      "A live, cohort-based program for working professionals moving into or growing in product roles. Covers product discovery, user research, prioritisation, writing specs, working with engineering and design, and using metrics to make product decisions. Learning is hands-on, with case studies and projects.",
-    audience:
-      "Working professionals and students moving into product roles, including people from non-tech backgrounds: engineers, consultants, marketers, QA and business analysts. No coding or MBA needed; a basic understanding of tech helps.",
+      "An AI-first, cohort-based product management program for working professionals. Covers product strategy, problem discovery and user research, prioritisation, design collaboration, analytics and metrics, and building with AI, through portfolio projects.",
+    audience: "Working professionals moving into product roles. No coding or MBA needed.",
     curriculum:
-      "Product discovery and user research, product strategy and prioritisation, prototyping in Figma with AI tools, product analytics (SQL, funnels, A/B tests), tech basics for PMs (APIs, Git), and building with AI: LLMs, RAG, agents and evals. Portfolio projects throughout, a capstone, and practice for PM interviews.",
-    format:
-      "Live, cohort-based and fully online, about 16 weeks. Live sessions on weekends led by mentors, a weekly Q&A, and recordings if you miss one. About 10 to 12 hours a week. A Slack community of learners.",
+      "Product strategy, problem discovery and user research, prioritisation, UX and design collaboration, writing a PRD, a Figma prototype built with AI tools, analytics (SQL, funnels, A/B tests), tech basics for PMs (APIs, Git), and LLMs, RAG, agents and evals. 13 portfolio projects, a capstone, and prep for PM interview rounds.",
+    format: "Cohort-based, 16 weeks, with a capstone project and interview prep.",
   },
   {
     slug: "data-analytics",
     name: "Data Analytics",
-    description:
-      "A live, cohort-based program on turning data into business decisions. Covers SQL, spreadsheets, a BI/dashboard tool, basic statistics and how to present insights to stakeholders, built around practical projects on realistic business data.",
+    description: "One of our programs. The team will share what it covers, who it suits and how it runs.",
     audience: null,
     curriculum: null,
     format: null,
@@ -43,8 +41,7 @@ export const PROGRAMS: ({ slug: ProgramSlug; name: string; description: string }
   {
     slug: "data-science",
     name: "Data Science",
-    description:
-      "A live, cohort-based program on building predictive models. Covers Python for data work, statistics, machine learning fundamentals, model evaluation and taking a model from notebook to a usable result. Best suited to people comfortable with some programming.",
+    description: "One of our programs. The team will share what it covers, who it suits and how it runs.",
     audience: null,
     curriculum: null,
     format: null,
@@ -53,19 +50,16 @@ export const PROGRAMS: ({ slug: ProgramSlug; name: string; description: string }
     slug: "backend-engineering",
     name: "Backend Engineering",
     description:
-      "A live, cohort-based program for developers who want to build production backend systems. Covers API design, databases, caching, queues, system design basics and deploying and monitoring services, through hands-on projects.",
-    audience:
-      "Developers who want to build production backend systems. You need some experience with at least one programming language, ideally JavaScript; no AI or ML background needed. Suits frontend, QA, backend, DevOps, mobile and support engineers, and CS students.",
+      "An AI-first software engineering program for developers who want to build production backend systems. Covers databases, caching, queues, system design and deploying and monitoring services, through hands-on projects.",
+    audience: null,
     curriculum:
-      "Backend systems in Java, Node.js or Python, low-level design, databases, caching and queues, system design, applied AI engineering (LLMs, RAG, agents, evals) and deploying services. You build production-grade systems that go on your GitHub, with DSA and interview practice alongside.",
-    format:
-      "Live, cohort-based and online, about 6 months. Live sessions on weekends, an assignment every module, recordings if you miss a session, and 1:1 mentor calls for feedback. About 12 to 14 hours a week.",
+      "Backend systems in Java and Spring Boot, Node.js, or Python and Django; low-level design; applied AI (RAG, agents, evals); databases, caching and queues; system design; and deploying services. You build 10 production-grade systems for your GitHub, with a data structures and algorithms track and interview practice.",
+    format: "Cohort-based, 6 months, about 12 to 14 hours a week, with an assignment at the end of every module.",
   },
   {
     slug: "frontend-engineering",
     name: "Frontend Engineering",
-    description:
-      "A live, cohort-based program on building modern web interfaces. Covers JavaScript and TypeScript in depth, a component framework, state management, performance, accessibility and testing, through hands-on projects.",
+    description: "One of our programs. The team will share what it covers, who it suits and how it runs.",
     audience: null,
     curriculum: null,
     format: null,

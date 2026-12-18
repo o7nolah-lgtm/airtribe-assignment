@@ -23,11 +23,10 @@ describe("program facts (who it's for, what you learn, how it runs)", () => {
     expect(text).not.toMatch(/(job|salary|hike|package|lpa|hired|hiring)/i);
   });
 
-  it("the programs with a public page have all three facts", () => {
-    for (const slug of ["product-management", "backend-engineering"]) {
-      const p = PROGRAMS.find((x) => x.slug === slug)!;
-      expect([p.audience, p.curriculum, p.format].every((t) => t && t.length > 40)).toBe(true);
-    }
+  it("only the programs with a page on airtribe.live have facts", () => {
+    const withFacts = PROGRAMS.filter((p) => p.curriculum && p.format).map((p) => p.slug);
+    expect(withFacts).toEqual(["product-management", "backend-engineering"]);
+    for (const p of PROGRAMS.filter((x) => !withFacts.includes(x.slug))) expect([p.audience, p.curriculum, p.format]).toEqual([null, null, null]);
   });
 });
 
