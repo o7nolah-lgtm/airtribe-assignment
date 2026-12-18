@@ -23,11 +23,3 @@ export function personas(contacts: SeedContact[]): Persona[] {
     return { phone: c.phone, name, group: "visitor", line };
   });
 }
-
-// A number no seeded contact has (they use +91 99900 xxxxx), so a new visitor
-// is a new contact. Six random digits: a clash with an earlier new visitor
-// is about one in a million per pair.
-export function newVisitorPhone(random: () => number = Math.random): string {
-  const digits = String(Math.floor(random() * 1_000_000)).padStart(6, "0");
-  return `+919992${digits}`;
-}

@@ -81,8 +81,9 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<Result<T>> 
 export const api = {
   list: (include: string | null) =>
     call<{ conversations: ConversationItem[] }>(`/api/conversations?limit=100${include ? `&include=${encodeURIComponent(include)}` : ""}`),
-  open: (phone: string) =>
-    call<{ conversation: { id: string }; contact: { id: string; phone: string; name: string | null } }>("/api/conversations", { method: "POST", body: JSON.stringify({ phone }) }),
+  // A phone, or a new visitor: the server picks the next free demo number.
+  open: (who: { phone: string } | { newVisitor: true }) =>
+    call<{ conversation: { id: string }; contact: { id: string; phone: string; name: string | null } }>("/api/conversations", { method: "POST", body: JSON.stringify(who) }),
   poll: (id: string, headers: Record<string, string>) => call<Poll>(`/api/conversations/${id}`, { headers }),
   decisions: (id: string) => call<Decisions>(`/api/conversations/${id}/decisions`),
   send: (id: string, body: { clientMessageId: string; body: string }, headers: Record<string, string>) =>

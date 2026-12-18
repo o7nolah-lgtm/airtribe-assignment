@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, type ConversationItem } from "@/lib/client/api";
 import { CONTACTS } from "@/db/seed-data";
-import { newVisitorPhone, personas } from "@/lib/ui/personas";
+import { personas } from "@/lib/ui/personas";
 import { Avatar, cx, OutlineButton, relativeDay, replay, Skeleton, Status } from "./ui";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; items: ConversationItem[] };
@@ -139,11 +139,11 @@ function ChatAsDialog({ open, onClose, onOpened }: { open: boolean; onClose: () 
     if (!open && d.open) d.close();
   }, [open]);
 
-  async function start(number: string, who: string, where: "list" | "phone") {
+  async function start(target: { phone: string } | { newVisitor: true }, who: string, where: "list" | "phone") {
     if (busy) return;
     setBusy(who);
     setError(null);
-    const r = await api.open(number);
+    const r = await api.open(target);
     setBusy(null);
     if (!r.ok) {
       setError({ where, message: r.error.message });
@@ -169,7 +169,7 @@ function ChatAsDialog({ open, onClose, onOpened }: { open: boolean; onClose: () 
         </header>
 
         <div className="min-h-0 overflow-y-auto px-3 pb-5">
-          <PersonaRow ref={first} name="A new visitor" line="Someone we haven't talked to. Gets a new number." busy={busy === "new"} onClick={() => void start(newVisitorPhone(), "new", "list")} />
+          <PersonaRow ref={first} name="A new visitor" line="Someone we haven't talked to. Gets the next demo number." busy={busy === "new"} onClick={() => void start({ newVisitor: true }, "new", "list")} />
           {error?.where === "list" && (
             <p role="alert" className="px-3 pb-1 pt-2">
               <Status tone="bad">Couldn&apos;t open the chat: {error.message}</Status>
@@ -181,7 +181,7 @@ function ChatAsDialog({ open, onClose, onOpened }: { open: boolean; onClose: () 
               <section key={g} aria-label={title} className="mt-4">
                 <h3 className="px-3 pb-1 text-xs text-text-3">{title}</h3>
                 {PEOPLE.filter((p) => p.group === g).map((p) => (
-                  <PersonaRow key={p.phone} name={p.name} phone={p.phone} line={p.line} busy={busy === p.phone} onClick={() => void start(p.phone, p.phone, "list")} />
+                  <PersonaRow key={p.phone} name={p.name} phone={p.phone} line={p.line} busy={busy === p.phone} onClick={() => void start({ phone: p.phone }, p.phone, "list")} />
                 ))}
               </section>
             );
@@ -195,7 +195,7 @@ function ChatAsDialog({ open, onClose, onOpened }: { open: boolean; onClose: () 
                 replay(row.current, "motion-shake");
                 return;
               }
-              void start(phone, "phone", "phone");
+              void start({ phone }, "phone", "phone");
             }}
             className="mt-4 flex flex-col gap-1.5 px-3"
           >

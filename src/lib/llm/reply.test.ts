@@ -321,10 +321,13 @@ describe("checkReply", () => {
     const brief = () => buildBrief(input([ask(["name", "email"])], {}, echo));
     const c = (reply: string) => checkReply(reply, brief(), { userMessage: "4", actions: [ask(["name", "email"])] });
 
-    it("the checker rejects the value written out as well as {{echo}}", () => {
-      expect(c("Four years in support, nice. Got it: {{echo}}. What's your name and email?")).toBe("says the repeated-back value twice");
+    it("the checker rejects the value's digits written out as well as {{echo}}", () => {
       expect(c("4 years, nice. Got it: {{echo}}. What's your name and email?")).toBe("says the repeated-back value twice");
       expect(c("Nice. Got it: {{echo}}. What's your name and email?")).toBeNull();
+    });
+
+    it("code keeps no list of number words in any language: the prompt handles those", () => {
+      expect(c("Four years in support, nice. Got it: {{echo}}. What's your name and email?")).toBeNull();
     });
 
     it("the writer is told {{echo}} is the acknowledgement, not to acknowledge it again", () => {

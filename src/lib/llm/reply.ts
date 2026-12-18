@@ -313,7 +313,7 @@ export function checkReply(
   const unknown = used.find((u) => !(u in brief.slots));
   if (unknown) return `unknown placeholder {{${unknown}}}`;
   const own = text.replace(SLOT, " ").replace(/[ \t]+/g, " ").trim(); // what the writer wrote itself
-  if (used.includes("echo") && echoWrittenOut(withDigits(own), brief.echoValues)) return "says the repeated-back value twice";
+  if (used.includes("echo") && echoWrittenOut(own, brief.echoValues)) return "says the repeated-back value twice";
   if (own.length > MAX_OWN_CHARS) return "too long";
   if (TICKET_ID.test(own)) return "wrote a ticket id itself";
   if (EMAIL.test(own)) return "wrote an email itself";
@@ -359,11 +359,6 @@ export function checkReply(
   if (brief.emergency && sentences(own).length > 5) return "emergency reply too long";
   return null;
 }
-
-// Number words as digits, so "Four years" counts as writing out "4 years".
-const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
-const NUMBER_WORD = new RegExp(`\\b(${NUMBER_WORDS.join("|")})\\b`, "giu");
-const withDigits = (text: string) => text.replace(NUMBER_WORD, (w) => String(NUMBER_WORDS.indexOf(w.toLowerCase())));
 
 // Every echoed value is in the reply, in its own words: the digits of a
 // number, or the value itself. An email can't be written out (the email check

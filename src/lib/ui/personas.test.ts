@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SeedContact } from "@/db/seed-data";
 import { CONTACTS } from "@/db/seed-data";
-import { newVisitorPhone, personas } from "./personas";
+import { personas } from "./personas";
 
 const c = (over: Partial<SeedContact>): SeedContact => ({ phone: "+919990000099", ...over }) as SeedContact;
 
@@ -27,13 +27,5 @@ describe("personas", () => {
 
   it("covers every seeded contact", () => {
     expect(personas(CONTACTS)).toHaveLength(CONTACTS.length);
-  });
-});
-
-describe("newVisitorPhone", () => {
-  it("is a 10-digit Indian mobile number outside the seeded range", () => {
-    const phone = newVisitorPhone(() => 0.123456);
-    expect(phone).toMatch(/^\+919992\d{6}$/);
-    expect(CONTACTS.some((x) => x.phone === phone)).toBe(false);
   });
 });

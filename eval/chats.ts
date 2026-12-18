@@ -61,6 +61,16 @@ export const CHATS: Chat[] = [
   { id: "not-sure", title: "\"not sure which course\"", messages: ["not sure which course to take", "I'm a marketing manager", "about 6 years", "sure, tell me", "ok let's do it", "Priya Nair, priya.nair@example.com"] },
   { id: "worth-it", title: "\"is it worth it?\"", messages: ["is it worth it?", "the product management one", "I'm a QA engineer", "honestly, is it worth the money?", "hmm ok", "no, I'll think about it"] },
   { id: "one-word", title: "One-word answers", messages: ["hi", "pm", "yes", "support", "4", "ok", "Arjun", "no"] },
+  // After we ask for name and email: an "ok" is a yes, not a skip (row 34).
+  { id: "ok-name-email", title: "\"ok\" after we ask for name and email", messages: ["I want to join Product Management", "I'm a business analyst, 4 years", "yes please", "ok"] },
+  { id: "ok-sounds-good", title: "\"ok sounds good\" after we ask for name and email", messages: ["I want to join Product Management", "I'm a business analyst, 4 years", "yes please", "ok sounds good"] },
+  // Five of six, then a plain "no" to the email, twice (rows 2b and 2a).
+  { id: "no-email", title: "\"no\" to the email, twice", messages: ["I want to join Product Management", "I'm a business analyst, 4 years", "yes please", "Riya Sharma", "no", "no"] },
+  { id: "how-it-runs", title: "\"how does it run?\"", messages: ["I'm looking at the Data Analytics program", "how does it run? I have a full-time job"] },
+  { id: "ok-name-email-hi", title: "Hinglish: \"theek hai\" after we ask for name and email", messages: ["mujhe Product Management join karna hai", "main business analyst hoon, 4 saal", "haan please", "theek hai"] },
+  { id: "ok-sounds-good-hi", title: "Hinglish: \"haan theek hai, sahi lagta hai\" after we ask for name and email", messages: ["mujhe Product Management join karna hai", "main business analyst hoon, 4 saal", "haan please", "haan theek hai, sahi lagta hai"] },
+  { id: "no-email-hi", title: "Hinglish: \"nahi\" to the email, twice", messages: ["mujhe Product Management join karna hai", "main business analyst hoon, 4 saal", "haan please", "Riya Sharma", "nahi", "nahi"] },
+  { id: "how-it-runs-hi", title: "Hinglish: \"kaise chalta hai?\"", messages: ["Data Analytics program dekh raha hoon", "ye kaise chalta hai? meri full-time job hai"] },
 ];
 
 function arg(name: string): string | null {
@@ -147,6 +157,8 @@ async function main() {
         `<sub>rules ${t.rules.join(", ") || "-"} · ${t.actions.join(", ") || "-"} · ${t.writer} · ${(t.ms / 1000).toFixed(1)} s</sub>`,
       ]),
     ]),
+    ``,
+    ...summary(results),
   ].join("\n");
   mkdirSync("eval/results", { recursive: true });
   const file = `eval/results/chats-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
@@ -154,6 +166,24 @@ async function main() {
   console.log(redact(out, key));
   console.error(`\nWritten to ${file}`);
   await pool.end();
+}
+
+// How many replies needed the retry or the template, and time per turn.
+function summary(results: { chat: Chat; turns: Turn[] }[]): string[] {
+  const all = results.flatMap((r) => r.turns);
+  const count = (turns: Turn[], kind: string) => turns.filter((t) => t.writer.startsWith(kind)).length;
+  const ms = all.map((t) => t.ms).sort((a, b) => a - b);
+  const at = (q: number) => (ms[Math.min(ms.length - 1, Math.floor(q * ms.length))]! / 1000).toFixed(1);
+  return [
+    `## Summary`,
+    ``,
+    `| Chat | Turns | Written first time | After a retry | Template | No reply | Time per turn (s) |`,
+    `|---|---|---|---|---|---|---|`,
+    ...results.map(({ chat, turns }) =>
+      `| ${chat.id} | ${turns.length} | ${turns.filter((t) => t.writer === "written").length} | ${count(turns, "written, after a retry")} | ${count(turns, "template")} | ${count(turns, "no reply")} | ${turns.map((t) => (t.ms / 1000).toFixed(1)).join(", ")} |`,
+    ),
+    `| **All** | ${all.length} | ${all.filter((t) => t.writer === "written").length} | ${count(all, "written, after a retry")} | ${count(all, "template")} | ${count(all, "no reply")} | p50 ${at(0.5)}, p90 ${at(0.9)}, max ${at(1)} |`,
+  ];
 }
 
 main().catch((err) => {

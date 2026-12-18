@@ -1,12 +1,14 @@
 // "Who do you want to chat as?": people from the database, and new visitors
-// numbered in the same test range as the seeded people. Plus what the
+// on the next free demo number (the seeded people's range). Plus what the
 // decision panel reads for a support chat: its tickets, and which details
 // were refused.
 
 import { eq } from "drizzle-orm";
+import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { contacts, conversations, enrollments, leads } from "@/db/schema";
 import { setupTestDb } from "../helpers";
+import { testDbUrl } from "../test-db-url";
 import { FakeExtractor, understood } from "../pipeline/fakes";
 import { world } from "../pipeline/setup";
 import { apiFor, fakeKey, message, read } from "./client";
@@ -22,7 +24,7 @@ const charged = new FakeExtractor((req) =>
 );
 
 describe("POST /api/conversations { newVisitor: true }", () => {
-  it("gives each new visitor the next free number in the seeded test range", async () => {
+  it("gives each new visitor the next free demo number", async () => {
     await db.insert(contacts).values([{ phone: "+919990000015" }, { phone: "+919990000003" }]);
     const api = apiFor(db, charged);
     const [a, b] = await Promise.all([read(api.open({ newVisitor: true })), read(api.open({ newVisitor: true }))]);
@@ -30,6 +32,34 @@ describe("POST /api/conversations { newVisitor: true }", () => {
     const phones = [a.body!.contact.phone, b.body!.contact.phone].sort();
     expect(phones).toEqual(["+919990000016", "+919990000017"]);
     expect(a.body!.contact.id).not.toBe(b.body!.contact.id);
+  });
+
+  // Forced, not hoped for: a lock that lets reads through but holds writes
+  // makes both clicks read the same highest number and try to insert the
+  // same new one. Only then is the lock released.
+  it("two clicks at the same moment get two numbers and two contacts", async () => {
+    await db.insert(contacts).values({ phone: "+919990000015" });
+    const api = apiFor(db, charged);
+    const locker = new Client({ connectionString: testDbUrl() });
+    await locker.connect();
+    try {
+      await locker.query("BEGIN; LOCK TABLE contacts IN SHARE MODE");
+      const clicks = [read(api.open({ newVisitor: true })), read(api.open({ newVisitor: true }))] as const;
+      await waitForBlockedInserts(locker, 2);
+      await locker.query("COMMIT");
+      const [a, b] = await Promise.all(clicks);
+
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect([a.body!.contact.phone, b.body!.contact.phone].sort()).toEqual(["+919990000016", "+919990000017"]);
+      expect(a.body!.contact.id).not.toBe(b.body!.contact.id);
+      expect(await db.$count(contacts)).toBe(3);
+      for (const r of [a, b]) {
+        const [conv] = await db.select().from(conversations).where(eq(conversations.id, r.body!.conversation.id));
+        expect(conv!.contactId).toBe(r.body!.contact.id);
+      }
+    } finally {
+      await locker.end();
+    }
   });
 
   it("takes a phone or newVisitor, not both and not neither", async () => {
@@ -84,3 +114,21 @@ describe("GET /api/conversations/:id for the decision panel", () => {
     ]);
   });
 });
+
+// Waits until `count` inserts into contacts are queued behind the lock, so
+// both clicks have already read the highest number. The observer is inside
+// the lock's transaction, which keeps one pg_stat_activity snapshot unless
+// it is cleared.
+async function waitForBlockedInserts(observer: Client, count: number, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await observer.query("SELECT pg_stat_clear_snapshot()");
+    const { rows } = await observer.query<{ n: string }>(
+      `SELECT count(*) AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query ILIKE 'insert into "contacts"%'`,
+    );
+    if (Number(rows[0]!.n) >= count) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`fewer than ${count} inserts ever waited on the lock`);
+}

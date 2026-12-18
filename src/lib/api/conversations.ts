@@ -23,10 +23,10 @@ const openSchema = z
   .strict()
   .refine((b) => (b.phone === undefined) !== (b.newVisitor === undefined), "Send a phone, or newVisitor: true (not both).");
 
-// New visitors are numbered in the seeded people's test range (+91 99900
-// 00001 and up), never a random number that could be a real person's.
-const TEST_PREFIX = "+9199900";
-const TEST_DIGITS = 5;
+// New visitors get demo numbers: the seeded people's range, +91 99900 00001
+// and up, counted on from the highest one in use.
+const DEMO_PREFIX = "+9199900";
+const DEMO_DIGITS = 5;
 
 // Finds or creates the contact for this phone (or a new visitor) and starts
 // a new conversation. Also returns the contact's earlier conversations,
@@ -56,20 +56,20 @@ export async function openChat(req: Request, deps: ApiDeps): Promise<Response> {
   return json({ conversation: { id: conv!.id, createdAt: conv!.createdAt }, contact: contact!, previous }, 201);
 }
 
-// The next free number after the highest one in the test range. Two at once
+// The next free demo number after the highest one in use. Two at once
 // may pick the same one: the unique phone lets one through, the other tries
 // the next.
 async function newVisitor(deps: ApiDeps) {
   for (let attempt = 0; attempt < 10; attempt++) {
     const r = await deps.db.execute<{ max: string | null }>(
-      sql`SELECT max(phone) AS max FROM contacts WHERE phone ~ ${`^\\${TEST_PREFIX}[0-9]{${TEST_DIGITS}}$`}`,
+      sql`SELECT max(phone) AS max FROM contacts WHERE phone ~ ${`^\\${DEMO_PREFIX}[0-9]{${DEMO_DIGITS}}$`}`,
     );
-    const last = r.rows[0]?.max ? Number(r.rows[0].max.slice(TEST_PREFIX.length)) : 0;
+    const last = r.rows[0]?.max ? Number(r.rows[0].max.slice(DEMO_PREFIX.length)) : 0;
     const next = last + 1;
-    if (next >= 10 ** TEST_DIGITS) throw new ApiError(503, "test_range_full", "No test numbers are left for new visitors.");
+    if (next >= 10 ** DEMO_DIGITS) throw new ApiError(503, "demo_numbers_used_up", "No demo numbers are left for new visitors.");
     const [made] = await deps.db
       .insert(contacts)
-      .values({ phone: `${TEST_PREFIX}${String(next).padStart(TEST_DIGITS, "0")}` })
+      .values({ phone: `${DEMO_PREFIX}${String(next).padStart(DEMO_DIGITS, "0")}` })
       .onConflictDoNothing({ target: contacts.phone })
       .returning({ id: contacts.id, phone: contacts.phone, name: contacts.name });
     if (made) return made;
