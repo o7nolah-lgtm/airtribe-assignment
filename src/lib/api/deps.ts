@@ -12,6 +12,7 @@ export type ApiDeps = {
   extractor: Extractor;
   writeReply: typeof writeReply;
   leaseSeconds?: number;
+  requestSeconds?: number;
   hooks?: PipelineDeps["hooks"];
   // Only the key check uses it; tests pass a fake OpenRouter.
   fetch?: FetchLike;

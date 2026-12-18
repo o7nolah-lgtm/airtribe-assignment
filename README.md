@@ -45,6 +45,79 @@ migrate and seed).
 | +919990000014 | Sana Qureshi | Opted out: can never be nudged |
 | +919990000015 | Imran Sheikh | Already has a complete PM lead |
 
+## Deploy (Vercel + Neon)
+
+The app runs on Vercel with a Neon Postgres database added through Vercel's
+Neon integration. No OpenRouter key goes on the server: each user enters
+their own in the app, it stays in their browser tab (`sessionStorage`) and
+goes to the API in a header on each request. Don't set
+`OPENROUTER_API_KEY` in Vercel; nothing in the app reads it.
+
+**Database variables.** The Neon integration adds these to the Vercel
+project (Production and Preview by default):
+
+| Variable | What it is | Used by |
+|---|---|---|
+| `DATABASE_URL` | Pooled connection (PgBouncer, host has `-pooler`) | The app, on every request |
+| `DATABASE_URL_UNPOOLED` | Direct connection | Migrations and the seed (`npm run db:deploy`) |
+
+It also adds `PGHOST`, `PGUSER`, `POSTGRES_*` and similar; the app doesn't use
+them. Leave the integration's custom prefix empty, so the names are exactly
+these. The pooled connection runs in transaction mode, which is all the app
+needs (`src/db/client.ts` says why). Migrations need the direct one.
+
+**Time limits.** Sending a message and the poll that picks up leftover
+messages run turns, so their routes set `maxDuration = 120` (Hobby allows up
+to 300). A turn takes at most 50 s: extraction (20 s), two reply attempts
+(10 s each), and 10 s for the database. A request starts another turn only
+if a worst-case one still fits; anything left stays pending, and the chat's
+next poll picks it up. A conversation's lease lasts 150 s, longer than any
+request, so a running function never loses it. If a function dies, the
+lease runs out and the next poll carries on. All of these numbers are set
+in `src/lib/pipeline/timing.ts`, and a test checks that they agree.
+
+**Steps**
+
+1. In Vercel, import this GitHub repository as a new project. The framework
+   (Next.js) and Node 24 (`engines` in `package.json`) are picked up. Add no
+   environment variables.
+2. In the project, open Storage, create a Neon database (Marketplace) and
+   connect it to this project for Production and Preview. Keep the custom
+   prefix empty. This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+3. Put the same database in the same region as the functions (Project
+   Settings → Functions → Region), so each query doesn't cross the world.
+4. Migrate and seed, from your machine. The integration marks the variables
+   Sensitive, so they can't be pulled down; copy the direct string from the
+   Neon console instead (Connect, with connection pooling off: no `-pooler`
+   in the host). Put it in `.env.neon.local`, which git ignores:
+
+   ```
+   DATABASE_URL_UNPOOLED=...
+   ```
+
+   Then:
+
+   ```bash
+   npm run db:deploy
+   ```
+
+   This applies the migrations in `drizzle/` and adds the 5 programs and the
+   8 demo contacts (with their enrollments and one lead). It adds no
+   conversations or messages, and none of your local chats: it never reads
+   your local database. It prints only the host and database name, refuses
+   a pooled host, and is safe to run again. Run it again after any new
+   migration, before that deploy goes live. Delete `.env.neon.local` when
+   you're done if you don't want the string on disk.
+5. Redeploy (Deployments → the latest → Redeploy) so the build picks up the
+   new variables, then open the site. Chat is disabled until a key is
+   entered: open the key popup, paste an OpenRouter key, pick a model, Test
+   & save.
+
+**Preview deployments.** If you turn on the integration's preview branching,
+each preview gets its own copy of the database, branched from the main one,
+so it has the schema and the demo contacts. Without it, previews share the
+production database.
+
 ## Decisions from the eval
 
 ### The Jev verifier: tried, measured, dropped

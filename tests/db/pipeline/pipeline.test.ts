@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { botDecisions, contacts, conversations, decisionMessages, leads, messages } from "@/db/schema";
 import type { ExtractRequest } from "@/lib/llm/extractor";
 import { drain, submitMessage } from "@/lib/pipeline/pipeline";
+import { TURN_WORST_SECONDS } from "@/lib/pipeline/timing";
 import { setupTestDb } from "../helpers";
 import { FakeExtractor, keyError, said, sleep, understood, years } from "./fakes";
 import { depsFor, handledLinks, lease, lockHolder, userMessages, waitUntilWaiting, world } from "./setup";
@@ -57,6 +58,50 @@ describe("two quick messages in one conversation", () => {
     const bot = (await userMessages(db, conv.id)).filter((m) => m.role === "bot");
     expect(bot).toHaveLength((await decisionsFor(conv.id)).length); // one reply per turn
     expect((await lease(db, conv.id)).token).toBeNull();
+  });
+});
+
+// A request may run at most REQUEST_SECONDS (the routes' maxDuration). It
+// doesn't start a turn that might not finish in time; what's left waits for
+// the next poll instead of being cut off halfway.
+describe("a request that is running out of time", () => {
+  it("doesn't start another turn: the message stays pending for the next poll", async () => {
+    const { conv } = await world(db);
+    let sent = false;
+    const extractor = new FakeExtractor(async (req) => {
+      if (!sent) {
+        sent = true; // a second message arrives while the first is being read
+        await send(depsFor(db, extractor), conv.id, "meera.iyer@example.com");
+      }
+      return readsDetails(req);
+    });
+    // Less than one worst-case turn: after the first turn there's no room.
+    const deps = depsFor(db, extractor, { requestSeconds: TURN_WORST_SECONDS - 1 });
+    const first = await send(deps, conv.id, "I'm Meera Iyer");
+
+    expect(first.status).toBe("done");
+    expect(extractor.calls).toHaveLength(1);
+    const left = (await userMessages(db, conv.id)).filter((m) => m.role === "user" && m.status === "pending");
+    expect(left.map((m) => m.body)).toEqual(["meera.iyer@example.com"]);
+    expect((await lease(db, conv.id)).token).toBeNull(); // the next poll can take it at once
+
+    expect(await drain(depsFor(db, extractor), conv.id)).toBe("drained");
+    await everyMessageHandledOnce(conv.id);
+  });
+
+  it("with time left, the same request handles the next message too", async () => {
+    const { conv } = await world(db);
+    let sent = false;
+    const extractor = new FakeExtractor(async (req) => {
+      if (!sent) {
+        sent = true;
+        await send(depsFor(db, extractor, { requestSeconds: 0 }), conv.id, "meera.iyer@example.com");
+      }
+      return readsDetails(req);
+    });
+    await send(depsFor(db, extractor), conv.id, "I'm Meera Iyer");
+    expect(extractor.calls).toHaveLength(2);
+    await everyMessageHandledOnce(conv.id);
   });
 });
 

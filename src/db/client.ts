@@ -4,6 +4,12 @@ import * as schema from "./schema";
 
 // node-postgres everywhere (local Docker and Neon): it supports interactive
 // transactions, which the message pipeline needs (PLAN.md §4).
+//
+// On Vercel, DATABASE_URL is Neon's pooled connection (PgBouncer, transaction
+// mode). The app needs nothing a pooled connection lacks: every transaction
+// is one BEGIN … COMMIT, with no session settings, advisory locks, LISTEN or
+// named prepared statements. Migrations use the direct connection
+// (scripts/deploy-db.ts).
 
 export function createDb(connectionString: string) {
   const pool = new Pool({ connectionString, max: 5 });

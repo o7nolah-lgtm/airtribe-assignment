@@ -22,13 +22,17 @@ import type { LlmSettings } from "../llm/settings";
 import { templateReply, type ReplyInput } from "../llm/templates";
 import { applyDecision, LeadConflict } from "./apply";
 import { loadState, recentChat, type Q } from "./state";
+import { LEASE_SECONDS, roomForAnotherTurn } from "./timing";
 
 export type PipelineDeps = {
   db: Db;
   extractor: Extractor;
   writeReply: typeof writeReply;
   settings: LlmSettings;
-  leaseSeconds?: number; // default 60
+  leaseSeconds?: number; // default LEASE_SECONDS
+  // How long this request may run (default REQUEST_SECONDS): no new turn
+  // starts unless it can finish in time. Tests pass less.
+  requestSeconds?: number;
   // Test seams. Production code passes none.
   hooks?: { beforeRelease?: (conversationId: string) => Promise<void> };
 };
@@ -98,18 +102,25 @@ export async function saveUserMessage(db: Db, m: { conversationId: string; clien
 // we see it. If it came after, it got the lease. (One statement that
 // releases "if nothing is pending" can miss it: the statement sees data from
 // when it started but takes the row lock later.)
-export async function drain(deps: PipelineDeps, conversationId: string): Promise<"drained" | "busy" | "lost"> {
+//
+// A request stops starting turns when one more might not finish before the
+// function is cut off ("paused"): what's left stays pending, and the
+// client's next poll picks it up.
+export async function drain(deps: PipelineDeps, conversationId: string): Promise<"drained" | "busy" | "lost" | "paused"> {
+  const clock = { startedAt: Date.now(), turns: 0 };
   for (;;) {
-    const token = await takeLease(deps.db, conversationId, deps.leaseSeconds ?? 60);
+    const token = await takeLease(deps.db, conversationId, deps.leaseSeconds ?? LEASE_SECONDS);
     if (!token) return "busy";
+    let paused: boolean;
     try {
-      await work(deps, conversationId, token);
+      paused = await work(deps, conversationId, token, clock);
     } catch (err) {
       if (err instanceof LeaseLost) return "lost";
       throw err; // a crash: the lease stays until it expires
     }
     await deps.hooks?.beforeRelease?.(conversationId);
     await releaseLease(deps.db, conversationId, token);
+    if (paused) return "paused";
     if (!(await hasPending(deps.db, conversationId))) return "drained";
   }
 }
@@ -156,13 +167,17 @@ async function fence(q: Q, conversationId: string, token: string) {
 
 // ─── Turns ────────────────────────────────────────────────────────────────────
 
-async function work(deps: PipelineDeps, conversationId: string, token: string) {
+// True when it stopped for time with messages still pending.
+async function work(deps: PipelineDeps, conversationId: string, token: string, clock: { startedAt: number; turns: number }): Promise<boolean> {
   for (let i = 0; i < MAX_TURNS_PER_LEASE; i++) {
     const batch = await loadBatch(deps.db, conversationId);
-    if (batch.length === 0) return;
+    if (batch.length === 0) return false;
+    if (clock.turns > 0 && !roomForAnotherTurn(clock.startedAt, Date.now(), deps.requestSeconds)) return true;
     await runTurn(deps, conversationId, token, batch);
-    await renewLease(deps.db, conversationId, token, deps.leaseSeconds ?? 60);
+    clock.turns += 1;
+    await renewLease(deps.db, conversationId, token, deps.leaseSeconds ?? LEASE_SECONDS);
   }
+  return false;
 }
 
 type Batch = { id: number; body: string }[];

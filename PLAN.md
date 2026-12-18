@@ -6,7 +6,16 @@ brief; this file holds the design decisions and build order.
 ## Status (2026-12-18)
 
 - **Done and pushed:** steps 0–6 and 8, the reply guardrails and backend
-  model choice. `main` and `claude/airtribe-bot` are the same.
+  model choice. `claude/airtribe-bot` is ahead of `main`.
+- **Step 9, deploy (code ready, not deployed yet):** the app uses Neon's
+  pooled `DATABASE_URL`; `npm run db:deploy` migrates and seeds over the
+  direct `DATABASE_URL_UNPOOLED` (from `.env.neon.local`, never `.env.local`).
+  Turn routes have `maxDuration = 120`; a worst-case turn is 50 s; the lease
+  is 150 s; a request starts no turn it can't finish (`timing.ts`). README
+  "Deploy" has the steps. Waits on your Vercel and Neon accounts.
+- **Demo numbers:** "A new visitor" now asks the server for the next free
+  demo number (the button used to make a random one in the browser, which
+  could clash). Two clicks at once get two numbers (forced-race test).
 - **Step 6 pipeline:** reviewed and committed. The DB trigger for failed
   decisions was dropped; a pipeline test checks the rule instead.
 - **Step 6, the rest (built, not reviewed yet):** reply scores in the eval,
@@ -52,7 +61,7 @@ brief; this file holds the design decisions and build order.
   backup", "Nemotron 3.5, free and less accurate"; ids hidden), a "Get a
   key" link to openrouter.ai/settings/keys, focus starts in the key field,
   Remove key is a text link. "New chat" opens "Who do you want to chat
-  as?": a new visitor (a fresh +91 9992 number), the seeded people with one
+  as?": a new visitor (the server gives the next free demo number), the seeded people with one
   line each (`personas`), or any phone number. The message box is always
   shown; without a key Send opens the key popup and keeps the draft. The
   Next.js dev badge is off (`devIndicators: false`).
@@ -77,6 +86,18 @@ brief; this file holds the design decisions and build order.
   (migration 0005); the reply writer may quote them. Prompts `extract-v3`,
   `reply-v4`. 791 tests pass.
 - **Open:**
+  - Bugs from the live run on Haiku (2026-12-18, fixes after the deploy):
+    row 2b never fires (the extractor's refused email plus a decline goes to
+    row 33, and row 33 clears the pending question so a second "no" has
+    nothing to refuse); a bare "ok" read as a greeting counts as a skip
+    (row 34); the echoed value is still said in the reply's own words after
+    a retry; the template and `{{echo}}` are English in Hinglish chats; name
+    and email asked up to three times running; "how does it run?" answered
+    only for programs with `format`; `eval/chats.ts` makes random phone
+    numbers instead of demo ones.
+  - Not done: lead labels "not asked yet" / "asked" / "declined"; a ticket
+    card instead of the lead checklist in support-only chats; a source
+    airtribe page for every program fact (3 of 5 programs have no facts).
   - Eval not rerun since `extract-v3` and `reply-v4`, and its cases don't
     know the new intents: "which course is better for me?" still expects
     `program_question` or `lead_interest`, where `exploring` is now meant.
