@@ -6,6 +6,7 @@ import { modelLabel, useKeyStore } from "@/lib/client/key-store";
 import { ChatPane } from "./chat-pane";
 import { ConversationList } from "./conversation-list";
 import { KeyDialog } from "./key-dialog";
+import { Nav } from "./nav";
 import { cx, OutlineButton, Status } from "./ui";
 
 // The open chat lives in the URL (?c=<id>), so reload and the back button
@@ -42,8 +43,11 @@ export function ChatApp() {
   // column, so the only lines on screen are the ones between the columns.
   return (
     <div className="flex h-dvh">
-      <nav aria-label="Chats" className={cx("min-h-0 w-full shrink-0 flex-col border-r border-line bg-panel md:flex md:w-[280px]", chat ? "hidden" : "flex")}>
+      <nav aria-label="Chat list" className={cx("min-h-0 w-full shrink-0 flex-col border-r border-line bg-panel md:flex md:w-[280px]", chat ? "hidden" : "flex")}>
         <p className="shrink-0 px-5 pt-4 text-sm font-medium text-text-2">{APP_NAME}</p>
+        <div className="shrink-0 px-2 pt-2">
+          <Nav current="/" />
+        </div>
         <ConversationList selectedId={chat} onSelect={(id) => open(id)} refreshToken={listToken} />
         <KeyStatus onOpenKey={openKey} />
       </nav>

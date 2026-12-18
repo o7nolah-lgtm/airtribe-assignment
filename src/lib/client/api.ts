@@ -54,6 +54,16 @@ export type ConversationItem = {
   lastMessage: { body: string; role: "user" | "bot"; failed: boolean } | null; // null: opened, nothing sent yet
 };
 
+export type LeadItem = {
+  id: string; status: "active" | "withdrawn"; fullName: string; email: string; phone: string;
+  yearsExperience: number; jobRole: string; programName: string; conversationId: string; createdAt: string;
+};
+
+export type TicketItem = {
+  id: string; publicId: string; status: "open" | "resolved"; category: "login" | "payment" | "recording" | "other";
+  summary: string; verified: boolean; contactName: string | null; phone: string; conversationId: string; createdAt: string;
+};
+
 export type ApiError = { code: string; message: string; ui?: Ui };
 
 export type Result<T> = { ok: true; status: number; data: T } | { ok: false; status: number; network: boolean; error: ApiError };
@@ -79,6 +89,8 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<Result<T>> 
 }
 
 export const api = {
+  leads: (limit: number) => call<{ leads: LeadItem[] }>(`/api/leads?limit=${limit}`),
+  tickets: (limit: number) => call<{ tickets: TicketItem[] }>(`/api/tickets?limit=${limit}`),
   list: (include: string | null) =>
     call<{ conversations: ConversationItem[] }>(`/api/conversations?limit=100${include ? `&include=${encodeURIComponent(include)}` : ""}`),
   // A phone, or a new visitor: the server picks the next free demo number.
