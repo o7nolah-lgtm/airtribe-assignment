@@ -16,7 +16,7 @@ import { escapeUserText } from "./extraction-prompt";
 import { describeExperience, FIELD_LABELS, formatValue } from "./format";
 import type { LeadField } from "../validation/types";
 import { callStructured, type FetchLike } from "./openrouter";
-import { draftReply, fillSlots, nearRepeat, pendingQuestionText, SLOT, templateReply, type ReplyInput } from "./templates";
+import { draftReply, fillSlots, greeting, nearRepeat, pendingQuestionText, SLOT, templateReply, type ReplyInput } from "./templates";
 
 export const REPLY_SYSTEM_PROMPT = `You are Airtribe's assistant, chatting with someone on Airtribe's website the way a good salesperson chats on WhatsApp: warm, quick, human. Airtribe runs live online programs for working professionals and students. You help with two things only: our programs (and joining one), and problems learners have with a course they're enrolled in.
 
@@ -100,7 +100,8 @@ export function buildBrief(input: ReplyInput): Brief {
   // With a value to repeat back, {{echo}} is the only acknowledgement: a
   // second one says the same thing twice ("4 years, nice. Got it: 4 years").
   const echoing = decision.echo.length > 0;
-  const goals = actions.map((a) => goalFor(a, name, waitingOn !== null)).map((g) => (echoing ? g.replace(ACKNOWLEDGE, "") : g));
+  const greet = greetGoal(input);
+  const goals = actions.map((a) => (a.type === "GREET" ? greet : goalFor(a, name, waitingOn !== null))).map((g) => (echoing ? g.replace(ACKNOWLEDGE, "") : g));
   const echo = decision.echo.map((e) => ({ field: e.field, value: formatValue(e.field, e.value, programs) }));
   if (echoing) {
     const list = echo.map((e) => `${FIELD_LABELS[e.field].toLowerCase()}: ${escapeUserText(e.value)}`).join("; ");
@@ -163,13 +164,25 @@ export function buildBrief(input: ReplyInput): Brief {
   };
 }
 
+// A hello from someone we know: their first name; a learner is asked about
+// their course instead of being told about our programs.
+function greetGoal(input: ReplyInput): string {
+  const { first, courses } = greeting(input);
+  const leaving = "If they're leaving or saying thanks, wish them well and stop there.";
+  const name = first ? ` Greet them by their first name, ${escapeUserText(first)}.` : "";
+  if (courses.length > 0) {
+    return `Reply in kind to what they said, like a person would. ${leaving} Otherwise:${name} Ask how their ${courses.join(" and ")} course is going. Don't list our programs or say what you can help with.`;
+  }
+  return `Reply in kind to what they said (a hello, a thanks, a goodbye), like a person would. ${leaving} Otherwise:${name} Say in a few words what you can help with and ask what brought them here.`;
+}
+
 const OFF_TOPIC_GOAL =
   "Their message isn't about our programs or their course. React to what they actually said in a few words (a light joke is fine if it fits, kindly). Don't answer it, explain it or give any tips on it. Don't list our programs.";
 
 function goalFor(a: Action, name: (id: string | null | undefined) => string, waiting: boolean): string {
   switch (a.type) {
     case "GREET":
-      return "Reply in kind to what they said (a hello, an ok, a thanks, a goodbye), like a person would. If they're leaving, wish them well and stop there. Otherwise say in a few words what you can help with and ask what brought them here.";
+      return ""; // greetGoal()
     case "STEER":
       if (a.reask) return `${OFF_TOPIC_GOAL} Then bring the chat back to the question below, in a way that connects to what they said, in fresh words.`;
       if (waiting) return `${OFF_TOPIC_GOAL} Then bring the chat back gently to what we were talking about (see <waiting_on>), in a way that connects to what they said. Don't repeat that question this time.`;

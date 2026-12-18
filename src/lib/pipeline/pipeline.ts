@@ -346,6 +346,7 @@ async function commitTurn(
       previousQuestion: state.conversation.pendingQuestion,
       recent: t.recent,
       about: {
+        name: decision.contact.clear.includes("name") ? null : (decision.contact.set.name ?? c.name),
         jobRole: decision.contact.set.jobRole ?? c.jobRole,
         yearsExperience: decision.contact.set.yearsExperience ?? c.yearsExperience,
         programId: decision.contact.interestedProgramId ?? c.interestedProgramId,

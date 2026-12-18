@@ -10,6 +10,7 @@ import { APP_NAME } from "@/lib/app";
 import { api, type ContactItem, type LeadItem, type Result, type TicketItem } from "@/lib/client/api";
 import { describeExperience } from "@/lib/llm/format";
 import { NUDGE_BLOCK_WORDS } from "@/lib/nudge/nudge";
+import { chatHref, contactProgramLine } from "@/lib/ui/records";
 import { Nav } from "./nav";
 import { OutlineButton, relativeDay, Skeleton, Status, Tag } from "./ui";
 
@@ -92,11 +93,16 @@ const fetchTickets = async (): Promise<Result<TicketItem[]>> => {
 
 const ROW = "flex min-h-11 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2";
 
-const ChatLink = ({ to, children }: { to: string; children: ReactNode }) => (
-  <Link href={`/?c=${to}`} className={`${ROW} hover:bg-fill focus-visible:outline-offset-[-2px]`}>
-    {children}
-  </Link>
-);
+// A row that opens its chat; a plain row when there's no chat to open.
+function ChatLink({ to, children }: { to: string | null; children: ReactNode }) {
+  const href = chatHref(to);
+  if (!href) return <div className={ROW}>{children}</div>;
+  return (
+    <Link href={href} className={`${ROW} hover:bg-fill focus-visible:outline-offset-[-2px]`}>
+      {children}
+    </Link>
+  );
+}
 
 const When = ({ iso }: { iso: string }) => <span className="w-16 shrink-0 text-right font-mono text-2xs text-text-3">{relativeDay(iso)}</span>;
 
@@ -169,7 +175,7 @@ function ContactRow({ contact: c }: { contact: ContactItem }) {
     <div className={ROW}>
       <span className="min-w-0 flex-1 truncate text-base font-medium text-text sm:w-44 sm:flex-none">{c.name ?? c.phone}</span>
       <span className="hidden w-32 shrink-0 font-mono text-2xs text-text-3 md:block">{c.phone}</span>
-      <span className="hidden min-w-0 flex-1 truncate text-sm text-text-3 sm:block">{c.interestedProgram?.name ?? "No program yet"}</span>
+      <span className="hidden min-w-0 flex-1 truncate text-sm text-text-3 sm:block">{contactProgramLine(c)}</span>
       {error && (
         <span role="alert" className="min-w-0 truncate">
           <Status tone="bad">{error}</Status>

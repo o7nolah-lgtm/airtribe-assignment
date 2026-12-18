@@ -22,7 +22,7 @@ export type ReplyInput = {
   // writer, and replies not to repeat.
   recent?: { role: "user" | "bot"; text: string }[];
   // What the person has told us (after this turn), so the writer can use it.
-  about?: { jobRole?: string | null; yearsExperience?: number | null; programId?: string | null; enrolledIn?: string[] };
+  about?: { name?: string | null; jobRole?: string | null; yearsExperience?: number | null; programId?: string | null; enrolledIn?: string[] };
 };
 
 // ─── Words ────────────────────────────────────────────────────────────────────
@@ -212,11 +212,20 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
             : `Your open tickets:\n${ticketList(a.ticketIds)}\nThe team is working on them.`,
         );
         break;
-      case "GREET":
-        tone(pick(["Hi there.", "Hello.", "Hey, good to see you."]));
-        say(SCOPE);
-        asks.push(pick(["What brings you here?", "What can I help you with?", "What would you like to know?"]));
+      case "GREET": {
+        const { first, courses } = greeting(input);
+        const who = first ?? "there";
+        tone(pick([`Hi ${who}.`, first ? `Hello ${first}.` : "Hello.", `Hey ${who}, good to see you.`]));
+        if (courses.length > 0) {
+          // A learner: their course, not our programs.
+          const course = joinAnd(courses);
+          asks.push(pick([`How's your ${course} course going?`, `How are things going with ${course}?`, `How's ${course} going so far?`]));
+        } else {
+          say(SCOPE);
+          asks.push(pick(["What brings you here?", "What can I help you with?", "What would you like to know?"]));
+        }
         break;
+      }
       case "EMERGENCY":
         tone(pick(["I'm sorry, that sounds serious.", "I'm really sorry you're dealing with this.", "That sounds frightening, I'm sorry."]));
         say(
@@ -242,6 +251,15 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
     }
   }
   return { text: [...lines, ...asks].join(" ").replace(/ ?\n ?/g, "\n"), slots, says, asks };
+}
+
+// Who we're greeting: their first name if we know it, and the programs
+// they're enrolled in, by name.
+export function greeting(input: ReplyInput): { first: string | null; courses: string[] } {
+  const about = input.about ?? {};
+  const first = about.name?.trim().split(/\s+/)[0] || null;
+  const courses = (about.enrolledIn ?? []).map((id) => input.programs.find((p) => p.id === id)?.name).filter((n): n is string => !!n);
+  return { first, courses };
 }
 
 function repeatQuestion(

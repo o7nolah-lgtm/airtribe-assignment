@@ -57,7 +57,7 @@ export type ConversationItem = {
 
 export type LeadItem = {
   id: string; status: "active" | "withdrawn"; fullName: string; email: string; phone: string;
-  yearsExperience: number; jobRole: string; programName: string; conversationId: string; createdAt: string;
+  yearsExperience: number; jobRole: string; programName: string; conversationId: string | null; createdAt: string;
 };
 
 export type TicketItem = {
@@ -67,6 +67,7 @@ export type TicketItem = {
 
 export type ContactItem = {
   id: string; name: string | null; phone: string; interestedProgram: { id: string; name: string } | null;
+  enrollments: { programName: string; cohort: string | null }[];
   nudge: { ok: true } | { ok: false; reason: NudgeBlock };
 };
 
