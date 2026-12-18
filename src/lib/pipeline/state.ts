@@ -2,7 +2,7 @@
 // Plain reads: inside the turn's transaction they run after the locks, so
 // they see the latest committed state.
 
-import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { contacts, conversations, enrollments, leads, messages, nudges, programs, tickets } from "@/db/schema";
 import type { ContactState, ConversationState, LeadRow, TicketRow } from "../decide/types";
@@ -16,24 +16,55 @@ export type TurnState = {
   contact: ContactState;
   conversation: ConversationState;
   programs: ProgramInfo[];
+  // Every ticket of the contact, open or not, for the reply's ticket lists.
+  allTickets: { id: string; publicId: string; summary: string }[];
 };
 
-export async function loadState(q: Q, conversationId: string): Promise<TurnState> {
-  const [conv] = await q.select().from(conversations).where(eq(conversations.id, conversationId));
-  if (!conv) throw new Error(`No conversation ${conversationId}`);
-  const [c] = await q.select().from(contacts).where(eq(contacts.id, conv.contactId));
-  if (!c) throw new Error(`No contact for conversation ${conversationId}`);
+type Rows = {
+  conv: typeof conversations.$inferSelect;
+  contact: typeof contacts.$inferSelect;
+  programs: (typeof programs.$inferSelect)[];
+  enrollments: (typeof enrollments.$inferSelect)[];
+  leads: (typeof leads.$inferSelect)[];
+  tickets: (typeof tickets.$inferSelect)[];
+  nudges: (typeof nudges.$inferSelect)[];
+};
 
-  // One after another: inside a transaction they share one connection.
-  const programRows = await q.select().from(programs).orderBy(asc(programs.name));
-  const enrollmentRows = await q.select().from(enrollments).where(eq(enrollments.contactId, c.id));
-  const leadRows = await q.select().from(leads).where(eq(leads.contactId, c.id)).orderBy(asc(leads.createdAt));
-  const ticketRows = await q.select().from(tickets).where(and(eq(tickets.contactId, c.id), eq(tickets.status, "open"))).orderBy(asc(tickets.createdAt));
-  const nudgeRows = await q.select().from(nudges).where(and(eq(nudges.contactId, c.id), eq(nudges.outcome, "pending")));
-  const nudge = nudgeRows[0];
+// Outside a transaction: one round of reads, all at once. The contact's rows
+// are found through the conversation in the same statement.
+export async function loadState(db: Db, conversationId: string): Promise<TurnState> {
+  const contactId = sql`(SELECT contact_id FROM conversations WHERE id = ${conversationId})`;
+  const [[row], programRows, enrollmentRows, leadRows, ticketRows, nudgeRows] = await Promise.all([
+    db.select({ conv: conversations, contact: contacts }).from(conversations).innerJoin(contacts, eq(contacts.id, conversations.contactId)).where(eq(conversations.id, conversationId)),
+    db.select().from(programs).orderBy(asc(programs.name)),
+    db.select().from(enrollments).where(eq(enrollments.contactId, contactId)),
+    db.select().from(leads).where(eq(leads.contactId, contactId)).orderBy(asc(leads.createdAt)),
+    db.select().from(tickets).where(eq(tickets.contactId, contactId)).orderBy(asc(tickets.createdAt)),
+    db.select().from(nudges).where(and(eq(nudges.contactId, contactId), eq(nudges.outcome, "pending"))),
+  ]);
+  if (!row) throw new Error(`No conversation ${conversationId}`);
+  return assemble({ ...row, programs: programRows, enrollments: enrollmentRows, leads: leadRows, tickets: ticketRows, nudges: nudgeRows });
+}
 
+// Inside the turn's transaction, after the conversation is locked (the
+// fence returned its row): lock the contact while reading it, then the rest.
+// One after another: a transaction has one connection.
+export async function loadLockedState(tx: Tx, conv: typeof conversations.$inferSelect): Promise<TurnState> {
+  const [contact] = await tx.select().from(contacts).where(eq(contacts.id, conv.contactId)).for("no key update");
+  if (!contact) throw new Error(`No contact for conversation ${conv.id}`);
+  const programRows = await tx.select().from(programs).orderBy(asc(programs.name));
+  const enrollmentRows = await tx.select().from(enrollments).where(eq(enrollments.contactId, contact.id));
+  const leadRows = await tx.select().from(leads).where(eq(leads.contactId, contact.id)).orderBy(asc(leads.createdAt));
+  const ticketRows = await tx.select().from(tickets).where(eq(tickets.contactId, contact.id)).orderBy(asc(tickets.createdAt));
+  const nudgeRows = await tx.select().from(nudges).where(and(eq(nudges.contactId, contact.id), eq(nudges.outcome, "pending")));
+  return assemble({ conv, contact, programs: programRows, enrollments: enrollmentRows, leads: leadRows, tickets: ticketRows, nudges: nudgeRows });
+}
+
+function assemble(r: Rows): TurnState {
+  const { conv, contact: c } = r;
+  const nudge = r.nudges[0];
   return {
-    programs: programRows.map((p) => ({ id: p.id, slug: p.slug, name: p.name, active: p.active, description: p.description, audience: p.audience, curriculum: p.curriculum, format: p.format })),
+    programs: r.programs.map((p) => ({ id: p.id, slug: p.slug, name: p.name, active: p.active, description: p.description, audience: p.audience, curriculum: p.curriculum, format: p.format })),
     conversation: {
       id: conv.id,
       activeFlow: conv.activeFlow,
@@ -50,11 +81,12 @@ export async function loadState(q: Q, conversationId: string): Promise<TurnState
       jobRole: c.jobRole,
       interestedProgramId: c.interestedProgramId,
       notInterested: c.notInterestedAt !== null,
-      enrollments: enrollmentRows.map((e) => ({ programId: e.programId, cohort: e.cohort })),
-      leads: leadRows.map(toLeadRow),
-      openTickets: ticketRows.map(toTicketRow),
+      enrollments: r.enrollments.map((e) => ({ programId: e.programId, cohort: e.cohort })),
+      leads: r.leads.map(toLeadRow),
+      openTickets: r.tickets.filter((t) => t.status === "open").map(toTicketRow),
       pendingNudge: nudge ? { id: nudge.id, conversationId: nudge.conversationId } : null,
     },
+    allTickets: r.tickets.map((t) => ({ id: t.id, publicId: t.publicId, summary: t.summary })),
   };
 }
 

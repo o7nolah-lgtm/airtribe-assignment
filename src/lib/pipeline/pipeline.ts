@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { botDecisions, conversations, decisionMessages, leads, messages, tickets } from "@/db/schema";
+import { botDecisions, conversations, decisionMessages, messages } from "@/db/schema";
 import { decide } from "../decide/decide";
 import type { Decision, Understanding } from "../decide/types";
 import type { ExtractionLog, Extractor } from "../llm/extractor";
@@ -21,7 +21,8 @@ import type { writeReply } from "../llm/reply";
 import type { LlmSettings } from "../llm/settings";
 import { templateReply, type ReplyInput } from "../llm/templates";
 import { applyDecision, LeadConflict } from "./apply";
-import { loadState, recentChat, type Q } from "./state";
+import { logLlm } from "../llm/log";
+import { loadLockedState, loadState, recentChat, type Q, type Tx } from "./state";
 import { LEASE_SECONDS, roomForAnotherTurn } from "./timing";
 
 export type PipelineDeps = {
@@ -158,11 +159,15 @@ async function renewLease(q: Q, conversationId: string, token: string, seconds: 
 // a live lease. An expired lease can't commit, even if nobody took it yet.
 // NO KEY UPDATE serialises turns and lease changes, but doesn't block a new
 // message being saved (its foreign key only needs KEY SHARE).
-async function fence(q: Q, conversationId: string, token: string) {
-  const r = await q.execute<{ ok: boolean }>(sql`
-    SELECT (lease_token = ${token} AND lease_until > now()) AS ok
-    FROM conversations WHERE id = ${conversationId} FOR NO KEY UPDATE`);
-  if (r.rows[0]?.ok !== true) throw new LeaseLost();
+// Returns the locked row, so the turn doesn't read it again.
+async function fence(tx: Tx, conversationId: string, token: string) {
+  const [row] = await tx
+    .select({ conv: conversations, ok: sql<boolean>`(${conversations.leaseToken} = ${token} AND ${conversations.leaseUntil} > now())` })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for("no key update");
+  if (row?.ok !== true) throw new LeaseLost();
+  return row.conv;
 }
 
 // ─── Turns ────────────────────────────────────────────────────────────────────
@@ -206,14 +211,25 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
   const ids = batch.map((m) => m.id);
   const messageText = batch.map((m) => m.body).join("\n");
 
-  // 1. Extraction, outside any transaction.
-  const before = await loadState(db, conversationId);
+  const startedAt = Date.now();
+  const timing = { extractionMs: 0, replyMs: 0 };
+  // One line per turn: where the time went. No message text, no key.
+  const logTiming = () => {
+    const totalMs = Date.now() - startedAt;
+    logLlm("info", "turn_timing", { conversationId, ...timing, dbMs: totalMs - timing.extractionMs - timing.replyMs, totalMs });
+  };
+
+  // 1. Extraction, outside any transaction. The reads before it go at once.
+  // The chat before the batch can't change while we hold the lease, so the
+  // reply reuses it.
+  const [before, recent] = await Promise.all([loadState(db, conversationId), recentChat(db, conversationId, ids[0]!)]);
+  const extractStart = Date.now();
   const outcome = await deps.extractor.extract({
     key: settings.key,
     model: settings.model,
     messageText,
     newMessages: batch.map((m) => m.body),
-    recentChat: await recentChat(db, conversationId, ids[0]!),
+    recentChat: recent,
     pendingQuestion: before.conversation.pendingQuestion,
     known: {
       name: before.contact.name,
@@ -226,6 +242,7 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
     openTicketsHere: before.contact.openTickets.filter((t) => t.conversationId === conversationId),
     allOpenTickets: before.contact.openTickets,
   });
+  timing.extractionMs = Date.now() - extractStart;
 
   // 2a. Key error: log the attempt, mark the messages failed, no reply.
   if (outcome.kind === "key_error") {
@@ -238,6 +255,7 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
       await tx.insert(decisionMessages).values(ids.map((messageId) => ({ decisionId: d!.id, messageId, handled: false })));
       await tx.update(messages).set({ status: "failed" }).where(and(inArray(messages.id, ids), eq(messages.status, "pending")));
     });
+    logTiming();
     return;
   }
 
@@ -246,15 +264,16 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
   let committed: Awaited<ReturnType<typeof commitTurn>> | null = null;
   for (let attempt = 0; attempt < 2 && !committed; attempt++) {
     try {
-      committed = await commitTurn(deps, { conversationId, token, ids, understanding, log: outcome.log });
+      committed = await commitTurn(deps, { conversationId, token, ids, understanding, log: outcome.log, recent });
     } catch (err) {
       if (!(err instanceof LeadConflict) || attempt === 1) throw err;
     }
   }
-  if (!committed) return;
+  if (!committed) return logTiming();
 
   // 3. Reword the reply, outside any transaction. The template is already
   // saved, so a crash here still leaves a reply.
+  const replyStart = Date.now();
   const reply = await deps.writeReply({
     key: settings.key,
     model: settings.model,
@@ -262,27 +281,26 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
     userMessage: messageText,
     input: committed.replyInput,
   });
-  await db
-    .update(messages)
-    .set({ body: reply.text, status: "final" })
-    .where(and(eq(messages.id, committed.replyId), eq(messages.status, "template")));
-  await db
-    .update(botDecisions)
-    .set({ replyFallback: reply.log.fallback !== null, replyLog: reply.log })
-    .where(eq(botDecisions.id, committed.decisionId));
+  timing.replyMs = Date.now() - replyStart;
+  // Both updates in one statement.
+  await db.execute(sql`
+    WITH final AS (
+      UPDATE messages SET body = ${reply.text}, status = 'final'
+      WHERE id = ${committed.replyId} AND status = 'template'
+    )
+    UPDATE bot_decisions SET reply_fallback = ${reply.log.fallback !== null}, reply_log = ${JSON.stringify(reply.log)}::jsonb
+    WHERE id = ${committed.decisionId}`);
+  logTiming();
 }
 
 async function commitTurn(
   deps: PipelineDeps,
-  t: { conversationId: string; token: string; ids: number[]; understanding: Understanding; log: ExtractionLog },
+  t: { conversationId: string; token: string; ids: number[]; understanding: Understanding; log: ExtractionLog; recent: ReplyInput["recent"] },
 ) {
   return deps.db.transaction(async (tx) => {
-    // Lock order: conversation, then contact.
-    await fence(tx, t.conversationId, t.token);
-    const [conv] = await tx.select({ contactId: conversations.contactId }).from(conversations).where(eq(conversations.id, t.conversationId));
-    await tx.execute(sql`SELECT id FROM contacts WHERE id = ${conv!.contactId} FOR NO KEY UPDATE`);
-
-    const state = await loadState(tx, t.conversationId);
+    // Lock order: conversation (the fence), then contact (the state read).
+    const conv = await fence(tx, t.conversationId, t.token);
+    const state = await loadLockedState(tx, conv);
     const decision: Decision = decide({ ...state, understanding: t.understanding });
 
     const [d] = await tx
@@ -302,23 +320,31 @@ async function commitTurn(
       .returning({ id: botDecisions.id });
     const decisionId = d!.id;
 
-    const applied = await applyDecision(tx, { conversationId: t.conversationId, contactId: conv!.contactId, decisionId }, decision);
-    if (applied.changed) await tx.update(botDecisions).set({ outcome: "applied" }).where(eq(botDecisions.id, decisionId));
+    const applied = await applyDecision(tx, { conversationId: t.conversationId, contactId: conv.contactId, decisionId }, decision);
 
-    await tx.insert(decisionMessages).values(t.ids.map((messageId) => ({ decisionId, messageId, handled: true })));
-    await tx.update(messages).set({ status: "processed" }).where(inArray(messages.id, t.ids));
+    // One statement: mark the messages processed, link each to this
+    // decision as handled, and mark the decision applied if it changed
+    // anything.
+    await tx.execute(sql`
+      WITH processed AS (
+        UPDATE messages SET status = 'processed' WHERE id IN (${sql.join(t.ids.map((id) => sql`${id}`), sql`, `)}) RETURNING id
+      ), applied AS (
+        UPDATE bot_decisions SET outcome = 'applied' WHERE id = ${decisionId} AND ${applied.changed}::boolean
+      )
+      INSERT INTO decision_messages (decision_id, message_id, handled)
+      SELECT ${decisionId}::uuid, id, true FROM processed`);
 
-    const leadRows = await tx.select({ id: leads.id, programId: leads.programId }).from(leads).where(eq(leads.contactId, conv!.contactId));
-    const ticketRows = await tx.select({ id: tickets.id, publicId: tickets.publicId, summary: tickets.summary }).from(tickets).where(eq(tickets.contactId, conv!.contactId));
+    // Leads and tickets as read under the lock: this turn's new ones are
+    // named by createdTicketIds, never looked up here.
     const c = state.contact;
     const replyInput: ReplyInput = {
       decision,
       programs: state.programs,
-      leads: leadRows,
-      tickets: ticketRows,
+      leads: c.leads.map((l) => ({ id: l.id, programId: l.programId })),
+      tickets: state.allTickets,
       createdTicketIds: applied.createdTicketIds,
       previousQuestion: state.conversation.pendingQuestion,
-      recent: await recentChat(tx, t.conversationId, t.ids[0]!),
+      recent: t.recent,
       about: {
         jobRole: decision.contact.set.jobRole ?? c.jobRole,
         yearsExperience: decision.contact.set.yearsExperience ?? c.yearsExperience,

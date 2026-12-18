@@ -11,8 +11,20 @@ import * as schema from "./schema";
 // named prepared statements. Migrations use the direct connection
 // (scripts/deploy-db.ts).
 
+// Remote databases (Neon) get sslmode=verify-full: what pg already does for
+// "require", said explicitly, so pg doesn't log its SSL warning on every cold
+// start. Local databases (Docker, tests) stay without SSL.
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export function withSsl(connectionString: string): string {
+  const url = new URL(connectionString);
+  if (LOCAL_HOSTS.has(url.hostname)) return connectionString;
+  url.searchParams.set("sslmode", "verify-full");
+  return url.toString();
+}
+
 export function createDb(connectionString: string) {
-  const pool = new Pool({ connectionString, max: 5 });
+  const pool = new Pool({ connectionString: withSsl(connectionString), max: 5 });
   return { db: drizzle(pool, { schema }), pool };
 }
 
