@@ -3,9 +3,72 @@
 A chat bot that turns visitors into leads and learners' problems into support
 tickets. Brief: `ASSIGNMENT.md`. Design and build order: `PLAN.md`.
 
-Work in progress. Full setup instructions come with the final step.
+**Live:** LIVE_LINK_TODO
 
-## Local setup (so far)
+## Try it in 2 minutes
+
+1. Open the live link. Click **Add key**, paste an OpenRouter key, pick a
+   model, **Test & save**. The key stays in your browser tab only.
+2. **New chat → A new visitor.** Type "hi, I want to move into product
+   management", then answer as you like: Hinglish, typos, several details at
+   once ("3 saal support mein, riya at gmail dot com"). Watch the **Decision**
+   panel: intent, the rule that fired, each detail saved, repeated back or
+   rejected, and the lead checklist (asked / declined / not asked yet).
+   Once all six details are in, the lead appears under **Leads**.
+3. **New chat → Arjun Mehta** (enrolled). Type "can't see last week's
+   recording". You get a ticket id; the panel shows a ticket card, and the
+   ticket is under **Tickets**.
+4. **Contacts → Send nudge** on Riya Sharma. Reply "yes": the bot asks only
+   for what's missing. Sana Qureshi opted out, so she can't be nudged.
+
+## Key decisions
+
+- **The LLM reads and words; code decides.** Every business rule is in one
+  pure `decide()` function (`src/lib/decide/decide.ts`), one test per row of
+  the table in `PLAN.md` §2.
+- **Extracted values are checked against the user's own words.** Code checks
+  the quoted words are in the message and can reject a value they contradict
+  (a typed email, written digits). Values code can't confirm (Hindi script,
+  "teen saal", a spoken email) are saved and repeated back so the user can
+  correct them.
+- **Every turn is logged** in `bot_decisions` and shown beside the message.
+- **No duplicates under concurrency.** A per-conversation lease, client
+  message ids and Postgres unique keys: one lead per contact and program, one
+  pending nudge per contact, a message handled once.
+- **Bring your own key.** No key on the server; without one, chat is off but
+  leads, tickets and past chats still open.
+- **Replies are checked before sending.** No invented ticket ids, fees,
+  dates, links or job promises; a reply that fails goes back to the writer
+  once, then a template is used.
+- **Program facts come from airtribe.live only.** Three programs have no page
+  there, so the bot says the team will share their details.
+
+## Known limits
+
+- **Fallback replies are English.** If the reply writer fails twice, the
+  template is English even in a Hinglish chat (see below).
+- **Nudges are basic:** sent by hand from the Contacts screen, simulated in
+  the app, no scheduling or follow-ups.
+- **Agreement and "asked twice" checks** in code read English and Hinglish
+  wording only; other languages rely on the prompt.
+- **The eval hasn't been rerun** on the latest prompts (`extract-v4`,
+  `reply-v6`), and its cases predate the `exploring`, `emergency` and
+  `agreement` intents.
+- **No browser test** of the screens is committed (Playwright would be a new
+  dependency).
+
+## How I used AI
+
+I built this with Claude Code. I wrote the rules first (`CLAUDE.md`: what the
+bot must and must never do, the stack, the design rules) and had Claude
+propose a plan (`PLAN.md`), which I reviewed before any code. Work went in
+small steps: Claude wrote the tests and code for one step, ran them, and I
+reviewed the output before the next. When I found a bug in a live chat, the
+rule was a failing test first, then the fix. I picked the design references
+and judged the screens myself. Claude also built the eval that measured the
+three models and led to dropping a second verifier model that didn't help.
+
+## Local setup
 
 Needs Node 24 (see `.nvmrc`; `nvm use` picks it up) and Docker.
 
