@@ -113,7 +113,7 @@ function actionClause(a: Action, c: SummaryContext): string | null {
     case "TICKET_STATUS":
       return "gave the ticket status";
     case "GREET":
-      return "greeted them and asked what they need";
+      return a.done ? "closed the chat warmly" : "greeted them and asked what they need";
     case "EMERGENCY":
       return "pointed them to emergency services";
     case "EXPLORE":

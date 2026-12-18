@@ -18,6 +18,7 @@ export type Intent =
   | "agreement" //        "ok", "sure", "haan": agrees, in any language
   | "exploring" //        browsing, unsure which program, "is it worth it?" with no program named
   | "emergency" //        someone's life, health or safety is at risk
+  | "about_me" //         asks what we know about them, or about their own lead
   | "greeting"
   | "off_topic";
 

@@ -130,6 +130,7 @@ function respectNo(turn: Turn): boolean {
 // lead we're discussing, or a ticket raised here) and nothing is pending:
 // close warmly instead of starting over. Read from the saved state.
 function wrappingUp(turn: Turn): boolean {
+  if (turn.said.intents.includes("about_me")) return false; // a question about themselves gets an answer
   return turn.input.conversation.pendingQuestion === null && (turn.focusLead !== null || turn.ticketsHere.length > 0);
 }
 
@@ -211,7 +212,7 @@ function noMeansRefusal(said: Said, input: DecideInput): { said: Said; refused: 
 // nothing of their own: an off-topic line, a greeting, "later". An "ok" (no
 // intent, or interest) is a yes; a question of their own gets answered; a
 // detail, a refusal or a correction is an answer. None of those is a skip.
-const ENGAGED: readonly Intent[] = ["agreement", "lead_interest", "program_question", "pricing", "course_question", "exploring", "support_issue", "ticket_status"];
+const ENGAGED: readonly Intent[] = ["about_me", "agreement", "lead_interest", "program_question", "pricing", "course_question", "exploring", "support_issue", "ticket_status"];
 function skippedOurQuestion(said: Said): boolean {
   if (said.intents.length === 0 || said.intents.some((i) => ENGAGED.includes(i))) return false;
   const d = said.details;

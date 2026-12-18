@@ -49,11 +49,11 @@ tickets. Brief: `ASSIGNMENT.md`. Design and build order: `PLAN.md`.
   template is English even in a Hinglish chat (see below).
 - **Nudges are basic:** sent by hand from the Contacts screen, simulated in
   the app, no scheduling or follow-ups.
-- **Agreement and "asked twice" checks** in code read English and Hinglish
-  wording only; other languages rely on the prompt.
-- **The eval hasn't been rerun** on the latest prompts (`extract-v4`,
-  `reply-v6`), and its cases predate the `exploring`, `emergency` and
-  `agreement` intents.
+- **The "asked twice" check** in code reads English and Hinglish wording
+  only; other languages rely on the prompt.
+- **The eval hasn't been rerun** on the latest prompts (`extract-v5`,
+  `reply-v8`), and its cases predate the `exploring`, `emergency`,
+  `agreement` and `about_me` intents.
 - **No browser test** of the screens is committed (Playwright would be a new
   dependency).
 
@@ -92,8 +92,10 @@ TEST_DATABASE_URL=postgres://airtribe:airtribe@localhost:54329/airtribe_test
 ```
 
 Other database scripts: `npm run db:generate` (new migration after editing
-`src/db/schema.ts`) and `npm run db:reset` (wipe the local database, then
-migrate and seed).
+`src/db/schema.ts`), `npm run db:reset` (wipe the local database, then
+migrate and seed) and `npm run db:reset-demo` (delete all chats, leads,
+tickets and contacts and seed again, after you confirm the database name;
+add `-- --neon` for the Neon database).
 
 ### Seeded contacts (all fictional)
 

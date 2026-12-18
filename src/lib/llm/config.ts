@@ -45,5 +45,5 @@ export const CALLS = {
   keyCheck: { timeoutMs: 10_000, maxTokens: 20 },
 } as const;
 
-export const PROMPT_VERSIONS = { extraction: "extract-v4", reply: "reply-v7" } as const;
+export const PROMPT_VERSIONS = { extraction: "extract-v5", reply: "reply-v8" } as const;
 
