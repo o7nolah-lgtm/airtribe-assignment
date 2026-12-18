@@ -13,7 +13,8 @@ import { CALLS, PROMPT_VERSIONS } from "./config";
 import { LlmError } from "./errors";
 import { asciiDigits, fold } from "../validation/text";
 import { escapeUserText } from "./extraction-prompt";
-import { describeExperience, formatValue } from "./format";
+import { describeExperience, FIELD_LABELS, formatValue } from "./format";
+import type { LeadField } from "../validation/types";
 import { callStructured, type FetchLike } from "./openrouter";
 import { draftReply, fillSlots, nearRepeat, pendingQuestionText, SLOT, templateReply, type ReplyInput } from "./templates";
 
@@ -40,6 +41,7 @@ Style:
 - At most one exclamation mark. No emojis. No filler ("Great question", "I'd be happy to help", "Thanks for reaching out", "Absolutely").
 - Gentle, never pushy. If they're rude, stay calm and kind; don't scold and don't grovel.
 - End with at most one question, and only at the very end: the question itself, with a question mark, as the last thing you write.
+- Ask for each thing once: the request is only the final question, never also earlier in the reply.
 - Write numbers as digits ("3 years", not "three years").
 - Never reuse the wording of your earlier replies in <recent_chat>. Say it differently.
 - Never state a fee, price, date, discount, percentage, link or policy, and never promise jobs, placements or salaries.
@@ -76,7 +78,7 @@ export type Brief = {
   programFacts: string; //     every fact the writer may use about programs
   aboutThem: string;
   waitingOn: string | null; // the question we were waiting on, if any
-  echoValues: string[]; //     the values {{echo}} stands for, one by one
+  echo: { field: LeadField; value: string }[]; // values the reply repeats back
   offTopic: boolean; //        every action is a steer: no answer, kept short
   emergency: boolean;
   pricing: boolean;
@@ -99,11 +101,15 @@ export function buildBrief(input: ReplyInput): Brief {
   // second one says the same thing twice ("4 years, nice. Got it: 4 years").
   const echoing = decision.echo.length > 0;
   const goals = actions.map((a) => goalFor(a, name, waitingOn !== null)).map((g) => (echoing ? g.replace(ACKNOWLEDGE, "") : g));
+  const echo = decision.echo.map((e) => ({ field: e.field, value: formatValue(e.field, e.value, programs) }));
   if (echoing) {
+    const list = echo.map((e) => `${FIELD_LABELS[e.field].toLowerCase()}: ${escapeUserText(e.value)}`).join("; ");
     goals.unshift(
-      "In passing, say back what they just told you once, using the placeholder {{echo}} for it, so they can correct it if it's wrong. {{echo}} is your acknowledgement: don't mention those details any other way.",
+      `In passing, say back what they just told you (${list}) once, in your own words and in their language, so they can correct it if it's wrong. Write numbers as digits and an email exactly as given. That is your acknowledgement: don't mention those details again.`,
     );
   }
+  // The writer words the echo itself; only the fallback template uses {{echo}}.
+  const slots = Object.fromEntries(Object.entries(draft.slots).filter(([k]) => k !== "echo"));
 
   // Programs the reply talks about: their facts, and the names of the rest.
   const ids = new Set(
@@ -143,14 +149,14 @@ export function buildBrief(input: ReplyInput): Brief {
 
   return {
     goals,
-    facts: draft.says.join("\n"),
+    facts: draft.says.filter((s) => !s.includes("{{echo}}")).join("\n"),
     question: draft.asks.length > 0 ? draft.asks.join(" ") : null,
     questionRule,
-    slots: draft.slots,
+    slots,
     programFacts,
     aboutThem,
     waitingOn,
-    echoValues: decision.echo.map((e) => formatValue(e.field, e.value, programs)),
+    echo,
     offTopic: actions.length > 0 && actions.every((x) => x.type === "STEER"),
     emergency: actions.some((x) => x.type === "EMERGENCY"),
     pricing: actions.some((x) => x.type === "DEFER_TO_TEAM" && x.topic === "pricing"),
@@ -256,6 +262,7 @@ const OFF_TOPIC_MAX_CHARS = 320;
 const OFF_TOPIC_MAX_SENTENCES = 3;
 const TICKET_ID = /\bTKT-\d+\b/i;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const ADDRESS = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g;
 
 // Things the writer must never add: each match must also be in the facts.
 // Digits in any script are checked separately.
@@ -302,21 +309,30 @@ export function checkReply(
   if (!text) return "empty";
   if (text.length > MAX_REPLY_CHARS) return "too long";
 
-  // Placeholders: each one exactly once, no others. The values repeated back
-  // ({{echo}}) may instead be written out, if every one of them is there.
+  // Placeholders: each one exactly once, no others.
   const used = [...text.matchAll(SLOT)].map((m) => m[1]!);
   for (const name of Object.keys(brief.slots)) {
     const count = used.filter((u) => u === name).length;
-    if (count === 0 && name === "echo" && echoWrittenOut(text, brief.echoValues)) continue;
     if (count !== 1) return `placeholder {{${name}}} appears ${count} times`;
   }
   const unknown = used.find((u) => !(u in brief.slots));
   if (unknown) return `unknown placeholder {{${unknown}}}`;
   const own = text.replace(SLOT, " ").replace(/[ \t]+/g, " ").trim(); // what the writer wrote itself
-  if (used.includes("echo") && echoWrittenOut(own, brief.echoValues)) return "says the repeated-back value twice";
   if (own.length > MAX_OWN_CHARS) return "too long";
   if (TICKET_ID.test(own)) return "wrote a ticket id itself";
-  if (EMAIL.test(own)) return "wrote an email itself";
+  // A repeated-back email or number must be right. The wording is the writer's.
+  const emails = brief.echo.filter((e) => e.field === "email").map((e) => e.value.toLowerCase());
+  // Whole addresses are compared: priya@… must not pass for riya@….
+  const found: string[] = own.toLowerCase().match(ADDRESS) ?? [];
+  if (emails.some((e) => !found.includes(e))) return "the repeated-back email is missing or wrong";
+  let rest = own.toLowerCase();
+  for (const email of emails) rest = rest.split(email).join(" ");
+  if (found.some((e) => !emails.includes(e)) || EMAIL.test(rest)) return "wrote an email itself";
+  const written = numbersIn(fold(own));
+  for (const e of brief.echo.filter((x) => x.field === "experience")) {
+    for (const n of numbersIn(e.value)) if (!written.has(n)) return "the repeated-back number is missing or wrong";
+  }
+  if (asksTwice(own)) return "asks for the same thing twice";
 
   // The question: at most one, and at the end. Required → there. A "?"
   // inside brackets ("(or are you studying?)") is part of the question.
@@ -330,14 +346,15 @@ export function checkReply(
 
   // Nothing the facts don't say: links, prices, percentages, dates, numbers.
   const allowed = fold([brief.facts, brief.question ?? "", brief.programFacts].join("\n").replace(SLOT, " "));
-  const mine = fold(own);
+  const mine = fold(rest); // without the repeated-back emails: a domain isn't a link
   for (const [what, pattern] of MUST_COME_FROM_FACTS) {
     for (const m of mine.matchAll(pattern)) if (!allowed.includes(m[0])) return `${what} not in the facts`;
   }
   // Numbers the user wrote (now or earlier) and what we know about them may
   // come back, except on a pricing turn.
-  const theirs = brief.pricing ? "" : [ctx.userMessage, ...(ctx.recentUser ?? []), brief.aboutThem, brief.slots.echo ?? ""].join("\n");
-  const okNumbers = new Set([...numbersIn(allowed), ...numbersIn(fold(theirs))]);
+  const theirs = brief.pricing ? "" : [ctx.userMessage, ...(ctx.recentUser ?? []), brief.aboutThem].join("\n");
+  const echoed = brief.echo.map((e) => e.value).join("\n");
+  const okNumbers = new Set([...numbersIn(allowed), ...numbersIn(fold(theirs)), ...numbersIn(fold(echoed))]);
   for (const n of numbersIn(mine)) if (!okNumbers.has(n)) return "number not in the facts";
   if (JOB_PROMISE.test(own)) return "talks about jobs, placements or salaries";
 
@@ -360,16 +377,16 @@ export function checkReply(
   return null;
 }
 
-// Every echoed value is in the reply, in its own words: the digits of a
-// number, or the value itself. An email can't be written out (the email check
-// stops that), so it always needs the placeholder.
-function echoWrittenOut(text: string, values: string[]): boolean {
-  if (values.length === 0) return false;
-  const t = fold(asciiDigits(text));
-  return values.every((v) => {
-    const digits = asciiDigits(v).match(/\d+(?:\.\d+)?/g);
-    return digits ? digits.every((d) => numbersIn(t).has(d)) : t.includes(fold(v));
-  });
+// A detail requested in a statement and then asked for again in the question
+// ("Please share your email. What's your email?"). English and Hinglish only.
+const REQUEST = /\b(?:please (?:share|send|tell)|(?:could|can) you (?:share|send|tell)|share your|send (?:me )?your|tell me your)\b/i;
+const DETAILS = [/\bname\b/i, /\be-?mail\b/i, /\bexperience\b/i, /\b(?:role|job)\b/i, /\bprogram\b/i];
+
+function asksTwice(own: string): boolean {
+  const all = sentences(own);
+  const last = all.at(-1) ?? "";
+  if (!/[?？]/.test(last)) return false;
+  return all.slice(0, -1).some((s) => REQUEST.test(s) && DETAILS.some((d) => d.test(s) && d.test(last)));
 }
 
 // The recent bot reply this one nearly repeats, if any.

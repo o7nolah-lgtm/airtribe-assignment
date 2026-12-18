@@ -15,6 +15,7 @@ export type Intent =
   | "opt_out" //          an explicit "stop" / "don't contact me"
   | "decline" //          a plain "no" (matters only as a reply to a nudge)
   | "later" //            "maybe later"
+  | "agreement" //        "ok", "sure", "haan": agrees, in any language
   | "exploring" //        browsing, unsure which program, "is it worth it?" with no program named
   | "emergency" //        someone's life, health or safety is at risk
   | "greeting"
@@ -117,7 +118,7 @@ export type Action =
   | { type: "FALLBACK_STAY" } //                                       row 1
   // Row 2. `explain`: fields refused once, asked again with the reason we need them (row 2a).
   // `angle`: they skipped this same question last turn; ask it another way.
-  | { type: "ASK_MISSING"; fields: LeadField[]; rejected: RejectedDetail[]; explain: LeadField[]; angle: boolean }
+  | { type: "ASK_MISSING"; fields: LeadField[]; rejected: RejectedDetail[]; explain: LeadField[]; angle: boolean; agreed?: true }
   | { type: "STOP_ASKING"; fields: LeadField[] } //                    row 2a: refused twice, kept what we have
   | { type: "ASK_PROGRAM"; options: string[] } //                       row 3 (program ids)
   | { type: "CREATE_LEAD"; lead: CompleteLead; reactivateLeadId: string | null } // 4

@@ -111,6 +111,7 @@ function respectNo(turn: Turn): boolean {
     input.contact.pendingNudge === null &&
     !said.intents.some((i) => (LEAD_INTENTS as readonly string[]).includes(i) || i === "exploring") &&
     said.issues.length === 0 &&
+    said.refusedFields.length === 0 && // a "no" to one detail is row 2a
     Object.keys(said.details.accepted).length === 0
   );
 }
@@ -169,7 +170,7 @@ const turnHasProgram = (input: DecideInput) => {
 function takeSuggestion(said: Said, input: DecideInput): { said: Said; taken: boolean } {
   const q = input.conversation.pendingQuestion;
   if (q?.kind !== "confirm" || q.field !== "program" || said.details.accepted.programId) return { said, taken: false };
-  const engaged = said.intents.some((i) => i === "lead_interest" || i === "program_question" || i === "exploring");
+  const engaged = said.intents.some((i) => i === "agreement" || i === "lead_interest" || i === "program_question" || i === "exploring");
   if (!engaged || said.intents.includes("decline") || said.issues.length > 0) return { said, taken: false };
   const program = input.programs.find((p) => p.active && p.name === q.value);
   if (!program) return { said, taken: false };
@@ -182,8 +183,10 @@ function takeSuggestion(said: Said, input: DecideInput): { said: Said; taken: bo
 function noMeansRefusal(said: Said, input: DecideInput): { said: Said; refused: boolean } {
   const q = input.conversation.pendingQuestion;
   if (q?.kind !== "fields" || !said.intents.includes("decline") || input.contact.pendingNudge !== null) return { said, refused: false };
-  if (Object.keys(said.details.accepted).length > 0 || said.refusedFields.length > 0 || said.issues.length > 0) return { said, refused: false };
   const intents = said.intents.filter((i) => i !== "decline");
+  // They named what they refuse: that's the refusal, the "no" adds nothing.
+  if (said.refusedFields.length > 0) return { said: { ...said, intents }, refused: false };
+  if (Object.keys(said.details.accepted).length > 0 || said.issues.length > 0) return { said, refused: false };
   return { said: { ...said, intents, refusedFields: [...q.fields] }, refused: true };
 }
 
@@ -191,7 +194,7 @@ function noMeansRefusal(said: Said, input: DecideInput): { said: Said; refused: 
 // nothing of their own: an off-topic line, a greeting, "later". An "ok" (no
 // intent, or interest) is a yes; a question of their own gets answered; a
 // detail, a refusal or a correction is an answer. None of those is a skip.
-const ENGAGED: readonly Intent[] = ["lead_interest", "program_question", "pricing", "course_question", "exploring", "support_issue", "ticket_status"];
+const ENGAGED: readonly Intent[] = ["agreement", "lead_interest", "program_question", "pricing", "course_question", "exploring", "support_issue", "ticket_status"];
 function skippedOurQuestion(said: Said): boolean {
   if (said.intents.length === 0 || said.intents.some((i) => ENGAGED.includes(i))) return false;
   const d = said.details;
@@ -235,7 +238,8 @@ function startTurn(input: DecideInput, said: Said): Turn {
     said.wrongFields.length > 0 ||
     said.refusedFields.length > 0 ||
     (Object.keys(conversation.refusals) as LeadField[]).some((f) => hasValue(said.details.accepted, f)) || // shared it after all
-    (focusLead !== null && givesPersonDetails); // a correction to the lead we just made
+    (focusLead !== null && givesPersonDetails) || // a correction to the lead we just made
+    (said.intents.includes("agreement") && conversation.pendingQuestion?.kind === "offer"); // yes to a call
   const ticketSignal = said.issues.length > 0 || said.intents.includes("ticket_status");
 
   return {
@@ -380,6 +384,7 @@ function handleIssue(turn: Turn, issue: Issue) {
     }
     if (turn.ticketsHere.length > 1) {
       const ticketIds = turn.ticketsHere.map((t) => t.id);
+      if (turn.actions.some((a) => a.type === "ASK_WHICH_TICKET")) return;
       add(turn, "17", { type: "ASK_WHICH_TICKET", ticketIds });
       turn.question = { kind: "which_ticket", ticketIds, details: issue.details };
       return;
@@ -446,6 +451,7 @@ function answerWhichTicket(turn: Turn, pending: Extract<PendingQuestion, { kind:
     return;
   }
   add(turn, "17", { type: "ASK_WHICH_TICKET", ticketIds: pending.ticketIds });
+  // (handleIssue won't add a second one: see below.)
   turn.question = pending;
 }
 
@@ -628,6 +634,7 @@ function interestShown(turn: Turn): boolean {
   const accepted = turn.said.details.accepted;
   return (
     turn.said.intents.includes("lead_interest") ||
+    (q?.kind === "offer" && turn.said.intents.includes("agreement")) ||
     accepted.name !== undefined || //  giving contact details is interest
     accepted.email !== undefined ||
     (q?.kind === "fields" && q.fields.some((f) => CONTACT_FIELDS.includes(f))) ||
@@ -670,7 +677,10 @@ function askMissing(turn: Turn, programId: string | null) {
   }
 }
 
-function ask(turn: Turn, fields: LeadField[]) {
+function ask(turn: Turn, wanted: LeadField[]) {
+  // After a bare "ok", ask for one thing only.
+  const agreed = onlyAgreed(turn.said);
+  const fields = agreed ? wanted.slice(0, 1) : wanted;
   const rejected = turn.said.details.rejected.filter((r) => fields.includes(r.field));
   const explain = fields.filter((f) => turn.refusals[f] === 1 && turn.said.refusedFields.includes(f));
   // Row 34: the same question as last time, and they gave none of it (no
@@ -680,9 +690,14 @@ function ask(turn: Turn, fields: LeadField[]) {
   const angle = same && rejected.length === 0 && explain.length === 0 && skippedOurQuestion(turn.said);
   // Skipped twice: stop asking. The flow ends; they can pick it up any time.
   if (angle && skippedBefore(before) >= 1) return add(turn, "34", { type: "STOP_ASKING", fields });
-  add(turn, "2", { type: "ASK_MISSING", fields, rejected, explain, angle });
+  add(turn, "2", { type: "ASK_MISSING", fields, rejected, explain, angle, ...(agreed ? { agreed } : {}) });
   if (angle) turn.rules.push("34");
   setQuestion(turn, angle && before ? skippedOnce(before) : { kind: "fields", fields });
+}
+
+function onlyAgreed(said: Said): true | undefined {
+  const bare = said.intents.includes("agreement") && said.details.rejected.length === 0 && said.refusedFields.length === 0;
+  return bare && Object.keys(said.details.accepted).length === 0 ? true : undefined;
 }
 
 // A ticket question (clarify, which ticket) goes first: one question per reply.

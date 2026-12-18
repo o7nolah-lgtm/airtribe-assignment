@@ -35,6 +35,15 @@ const ASK_FOR: Record<LeadField, string> = {
   jobRole: "your current role (or if you're studying)",
 };
 
+// One thing, short, after an "ok".
+const ONE_QUESTION: Record<LeadField, string> = {
+  name: "what's your full name?",
+  program: "which program are you interested in?",
+  email: "what's your email?",
+  experience: "how many years of work experience do you have?",
+  jobRole: "what's your current role?",
+};
+
 const WHY: Record<LeadField, string> = {
   name: "We need your full name so the team knows who they're speaking to.",
   program: "We need the program so the right team can reach you.",
@@ -86,11 +95,11 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
       .join("\n");
     return "{{ticket_list}}";
   };
-  const askFields = (fields: LeadField[]) => {
+  const askFields = (fields: LeadField[], reasonGiven = false) => {
     const what = joinAnd(fields.map((f) => ASK_FOR[f]));
     // Contact details are asked last, with the reason. "Contact", not "call":
     // nobody calls an email.
-    const why = fields.some((f) => f === "name" || f === "email") ? ", so the team can contact you" : "";
+    const why = !reasonGiven && fields.some((f) => f === "name" || f === "email") ? ", so the team can contact you" : "";
     return pick([`Could you share ${what}${why}?`, `Can you tell me ${what}${why}?`, `Could you also share ${what}${why}?`]);
   };
 
@@ -113,7 +122,7 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
           tone(pick(["No rush.", "No pressure.", "Whenever you're ready."]));
           say(...a.fields.slice(0, 1).map((f) => WHY[f]));
         }
-        asks.push(askFields(a.fields));
+        asks.push(a.agreed ? `Great, ${ONE_QUESTION[a.fields[0]!]}` : askFields(a.fields, a.angle || a.explain.length > 0));
         break;
       }
       case "STOP_ASKING":

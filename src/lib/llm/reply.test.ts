@@ -315,34 +315,22 @@ describe("checkReply", () => {
     expect(check("Ha, I'm no chef. I can help with our programs or a course problem though. Anything there?", [steer])).toBeNull();
   });
 
-  // Bug: "Four years in support, nice. Got it: 4 years." The value was said twice.
-  describe("a repeated-back value is said once", () => {
-    const echo = { echo: [{ field: "experience" as const, value: 4 }] };
-    const brief = () => buildBrief(input([ask(["name", "email"])], {}, echo));
-    const c = (reply: string) => checkReply(reply, brief(), { userMessage: "4", actions: [ask(["name", "email"])] });
-
-    it("the checker rejects the value's digits written out as well as {{echo}}", () => {
-      expect(c("4 years, nice. Got it: {{echo}}. What's your name and email?")).toBe("says the repeated-back value twice");
-      expect(c("Nice. Got it: {{echo}}. What's your name and email?")).toBeNull();
-    });
-
-    it("code keeps no list of number words in any language: the prompt handles those", () => {
-      expect(c("Four years in support, nice. Got it: {{echo}}. What's your name and email?")).toBeNull();
-    });
-
-    it("the writer is told {{echo}} is the acknowledgement, not to acknowledge it again", () => {
-      const goals = brief().goals.join(" ");
-      expect(goals).toMatch(/\{\{echo\}\} is your acknowledgement/);
-      expect(goals).not.toMatch(/acknowledge it in a few words/);
-    });
-  });
-
-  it("the echoed values may be written out instead of {{echo}}, if all of them are there", () => {
+  // The writer words the echo itself; code only checks an email or number.
+  describe("a repeated-back value", () => {
     const echo = { echo: [{ field: "experience" as const, value: 4 }, { field: "jobRole" as const, value: "Business analyst" }] };
-    const c = (reply: string) => checkReply(reply, buildBrief(input([ask(["name", "email"])], {}, echo)), { userMessage: "BA, 4 years", actions: [ask(["name", "email"])] });
-    expect(c("4 years as a business analyst, noted. What's your name and email, so the team can call you?")).toBeNull();
-    expect(c("Noted. What's your name and email, so the team can call you?")).toBe("placeholder {{echo}} appears 0 times");
-    expect(c("Got it: {{echo}}. Name and email, so the team can call you?")).toBeNull();
+    const brief = () => buildBrief(input([ask(["name", "email"])], {}, echo));
+    const c = (reply: string) => checkReply(reply, brief(), { userMessage: "BA, char saal", actions: [ask(["name", "email"])] });
+
+    it("is worded by the writer: the number has to be there, the role can be in any words", () => {
+      expect(c("4 saal as a BA, badhiya. Aapka naam aur email?")).toBeNull();
+      expect(c("BA, badhiya. Aapka naam aur email?")).toBe("the repeated-back number is missing or wrong");
+    });
+
+    it("the writer is told to say it once, not to acknowledge it again", () => {
+      const goals = brief().goals.join(" ");
+      expect(goals).toMatch(/experience: 4 years/);
+      expect(goals).not.toMatch(/\{\{echo\}\}|acknowledge it in a few words/);
+    });
   });
 
   it("a number from an earlier message of theirs may come back", () => {
@@ -374,7 +362,7 @@ describe("writeReply (mocked OpenRouter)", () => {
   it("writes the reply and fills the placeholders with the real values", async () => {
     const r = await writeReply({ ...req, fetch: fakeFetch(completion({ reply: "Arre, sorry. Ticket {{ticket_1}} raise kar diya hai, team aapse jaldi baat karegi." })) });
     expect(r.text).toBe("Arre, sorry. Ticket TKT-1042 raise kar diya hai, team aapse jaldi baat karegi.");
-    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v5", tokensIn: 1200 });
+    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v6", tokensIn: 1200 });
   });
 
   it("sends the brief: language, recent chat, the user's message (as data), goal, facts, question, program facts", async () => {
