@@ -12,8 +12,9 @@ visitors who didn't finish.
   phone, program, years of experience, current role) in any order, format or
   language mix (Hinglish, typos, "riya at gmail dot com", "fresher"). Phone
   comes from the contact. The bot asks for one or two missing details at a
-  time, never re-asks, and creates the lead only when all six are valid.
-  Corrections update the lead.
+  time and never asks for something it already has. If a question is
+  skipped, it asks at most once more, in a different way. The lead is
+  created only when all six are valid, and corrections update it.
 - **Support tickets.** For enrolled learners (checked against the contact
   record), with a summary and a category: Login, Payment, Recording or Other.
   Vague issues get one short follow-up question. More detail on the same

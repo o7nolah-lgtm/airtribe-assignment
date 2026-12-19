@@ -25,7 +25,7 @@ the repo; this file holds the design decisions and build order.
   turns right before the fixes below. Fixed on the way: `temperature` with
   `require_parameters` left Haiku and Luna no provider; the extraction schema
   had 18 nullable parameters, over Anthropic's 16.
-- **Jev verifier dropped** after the eval (README: what it measured and why).
+- **Jev verifier dropped** after the eval (§3a).
 - **Replies (reply-v3):** numbers from the user's own message may be repeated
   (not on pricing turns); the writer is told to add no compliments or
   promises; output cap 2,000 tokens (400 cut a Tamil reply off). 1.6× holds
@@ -305,10 +305,11 @@ The rules in `CLAUDE.md` apply, plus:
 ## 3a. Optional verifier for unverified values (Jev): dropped
 
 Built in step 4, dropped after the step 5 eval: on real extractions it caught
-none of our main model's mistakes and rejected a right value. The rule was
-that it stays only if it catches mistakes our main LLM really makes. Code and
-the `bot_decisions.verifier` column are gone (migration 0004). The README
-keeps what it measured.
+none of our main model's mistakes and rejected a right value. On 67 real
+eval turns (Claude Haiku 5.5 extracting) it caught 0 mistakes and rejected 1
+correct value ("teen" → 3 years), so we removed it. The rule was that it
+stays only if it catches mistakes our main LLM really makes. Code and the
+`bot_decisions.verifier` column are gone (migration 0004).
 
 ## 3b. LLM layer (step 4)
 
