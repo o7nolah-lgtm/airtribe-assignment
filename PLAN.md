@@ -1,7 +1,7 @@
 # Plan: Airtribe chat bot
 
-Approved plan. `CLAUDE.md` holds the working rules and `ASSIGNMENT.md` the
-brief; this file holds the design decisions and build order.
+Approved plan. `CLAUDE.md` holds the working rules; the brief is kept out of
+the repo; this file holds the design decisions and build order.
 
 ## Status (2026-12-18)
 

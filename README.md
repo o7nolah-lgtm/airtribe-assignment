@@ -1,7 +1,7 @@
 # Airtribe chat bot
 
 A chat bot that turns visitors into leads and learners' problems into support
-tickets. Brief: `ASSIGNMENT.md`. Design and build order: `PLAN.md`.
+tickets. Design and build order: `PLAN.md`.
 
 **Live:** https://airtribe-assignment-five.vercel.app
 

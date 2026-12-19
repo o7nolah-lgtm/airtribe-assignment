@@ -1,6 +1,6 @@
 # Airtribe chat bot: project rules
 
-The full brief is in `ASSIGNMENT.md`. If this file and the brief disagree, the
+The full brief is kept out of the repo (a local `ASSIGNMENT.md`). If this file and the brief disagree, the
 brief wins. Tell me about the conflict instead of picking silently.
 
 ## What we are building
