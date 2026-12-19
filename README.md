@@ -1,78 +1,89 @@
 # Airtribe chat bot
 
-A chat bot that turns visitors into leads and learners' problems into support
-tickets. Design and build order: `PLAN.md`.
+A chat bot with its own UI that turns visitors into complete leads and
+learners' problems into support tickets, and lets an admin nudge past
+visitors who didn't finish.
 
 **Live:** https://airtribe-assignment-five.vercel.app
 
-## Try it in 2 minutes
+## Features
 
-1. Open the live link. Click **Add key**, paste an OpenRouter key, pick a
-   model, **Test & save**. The key stays in your browser tab only.
-2. **New chat → A new visitor.** Type "hi, I want to move into product
-   management", then answer as you like: Hinglish, typos, several details at
-   once ("3 saal support mein, riya at gmail dot com"). Watch the **Decision**
-   panel: intent, the rule that fired, each detail saved, repeated back or
-   rejected, and the lead checklist (asked / declined / not asked yet).
-   Once all six details are in, the lead appears under **Leads**.
-3. **New chat → Arjun Mehta** (enrolled). Type "can't see last week's
-   recording". You get a ticket id; the panel shows a ticket card, and the
-   ticket is under **Tickets**.
-4. **Contacts → Send nudge** on Riya Sharma. Reply "yes": the bot asks only
-   for what's missing. Sana Qureshi opted out, so she can't be nudged.
+- **Lead capture in free chat.** Collects six details (full name, email,
+  phone, program, years of experience, current role) in any order, format or
+  language mix (Hinglish, typos, "riya at gmail dot com", "fresher"). Phone
+  comes from the contact. The bot asks for one or two missing details at a
+  time, never re-asks, and creates the lead only when all six are valid.
+  Corrections update the lead.
+- **Support tickets.** For enrolled learners (checked against the contact
+  record), with a summary and a category: Login, Payment, Recording or Other.
+  Vague issues get one short follow-up question. More detail on the same
+  issue updates the ticket; a different issue opens a new one. Payment or
+  login problems from non-enrolled people are filed as unverified.
+- **Nudges.** An admin sends a templated nudge to a past contact from the
+  Contacts screen (simulated in the app). Replies go through the normal flow;
+  "no" marks the contact as not interested for good.
+- **Decision panel.** Beside each message: intent, extracted and rejected
+  details with reasons, the action, the rule that fired, model, prompt
+  version, latency, tokens, raw output, errors and whether a fallback was
+  used. Also a lead checklist (asked / declined / not asked yet) and ticket
+  cards.
+- **Screens.** Chat with a conversation list, Leads, Tickets, Contacts, and
+  an API key popup. Loading, empty and error states; works on mobile and by
+  keyboard.
+- **Bring your own key.** Each user enters an OpenRouter key, checked with
+  "Test & save". It stays in the browser tab (`sessionStorage`) and is sent
+  in a header; nothing is stored on the server. Without a key, chat is off
+  but leads, tickets and past chats still open.
 
-## Key decisions
+## Tech stack
 
-- **The LLM reads and words; code decides.** Every business rule is in one
-  pure `decide()` function (`src/lib/decide/decide.ts`), one test per row of
-  the table in `PLAN.md` §2.
-- **Extracted values are checked against the user's own words.** Code checks
-  the quoted words are in the message and can reject a value they contradict
-  (a typed email, written digits). Values code can't confirm (Hindi script,
-  "teen saal", a spoken email) are saved and repeated back so the user can
-  correct them.
-- **Every turn is logged** in `bot_decisions` and shown beside the message.
-- **No duplicates under concurrency.** A per-conversation lease, client
-  message ids and Postgres unique keys: one lead per contact and program, one
-  pending nudge per contact, a message handled once.
-- **Bring your own key.** No key on the server; without one, chat is off but
-  leads, tickets and past chats still open.
-- **Replies are checked before sending.** No invented ticket ids, fees,
-  dates, links or job promises; a reply that fails goes back to the writer
-  once, then a template is used.
-- **Program facts come from airtribe.live only.** Three programs have no page
-  there, so the bot says the team will share their details.
+- **App:** Next.js 16 (App Router), React 19, TypeScript (strict)
+- **Database:** Postgres (Neon in production, Docker locally), Drizzle ORM,
+  node-postgres
+- **Validation:** Zod, libphonenumber-js
+- **UI:** Tailwind CSS 4, self-hosted fonts
+- **LLM:** OpenRouter, structured outputs (`json_schema`)
+- **Tests:** Vitest (unit and DB projects), an eval script (`npm run eval`)
+- **Hosting:** Vercel
 
-## Known limits
+## How it works
 
-- **Fallback replies are English.** If the reply writer fails twice, the
-  template is English even in a Hinglish chat (see below).
-- **Nudges are basic:** sent by hand from the Contacts screen, simulated in
-  the app, no scheduling or follow-ups.
-- **The "asked twice" check** in code reads English and Hinglish wording
-  only; other languages rely on the prompt.
-- **The eval hasn't been rerun** on the latest prompts (`extract-v5`,
-  `reply-v8`), and its cases predate the `exploring`, `emergency`,
-  `agreement` and `about_me` intents.
-- **No browser test** of the screens is committed (Playwright would be a new
-  dependency).
+The LLM reads messages and words replies; code makes every business
+decision. For each message:
 
-## How I used AI
+1. The incoming message is saved with a client-generated id, so retries are
+   safe.
+2. The LLM extracts the intent and details as structured output, quoting the
+   words each detail came from.
+3. Zod validates the output; code checks each quote is in the message and
+   validates each value.
+4. A pure `decide()` function (`src/lib/decide/decide.ts`) picks the action.
+5. One transaction saves the state change and the decision log
+   (`bot_decisions`).
+6. The LLM words the reply from the decided action. Code checks it (no
+   invented ticket ids, fees, dates or links); if it fails, a template is
+   used.
+7. The reply is saved and returned.
 
-I built this with Claude Code. I worked out the rules first with Claude
-(`CLAUDE.md`: what the bot must and must never do, the stack, the design
-rules), and had Claude Code propose a plan (`PLAN.md`), which I reviewed
-before any code. Work went in small steps: Claude wrote the tests and code
-for one step, ran them, and I reviewed the output before the next. Every bug
-I found in a live chat came back as a fix with a test for it. I picked the
-design references and judged the screens myself. Claude also built the eval
-that measured the three models and led to dropping a second verifier model
-that didn't help.
+A per-conversation lease, client message ids and Postgres unique keys (one
+lead per contact and program, one pending nudge per contact) prevent
+duplicates when messages arrive together. No DB transaction stays open
+during an LLM call.
 
-I also used a second Claude session as a reviewer: it ran the tests on real
-Postgres and tried the live site in a browser. That caught bugs the unit
-tests missed, like the bot asking for an email right after someone opted
-out.
+Program facts come from airtribe.live only; for programs without a page
+there, the bot says the team will share the details.
+
+## Project layout
+
+- `src/app/`: pages and API routes
+- `src/components/`: UI
+- `src/lib/decide/`: business rules (`decide()`), no I/O
+- `src/lib/llm/`: extraction, reply writing, templates and checks
+- `src/lib/pipeline/`: the per-message flow
+- `src/lib/nudge/`: `canNudge()` and nudge text
+- `src/db/`: schema, client and seed data; migrations in `drizzle/`
+- `eval/`: intent and extraction accuracy on realistic chats
+- `tests/db/`: tests against real Postgres
 
 ## Local setup
 
@@ -189,33 +200,9 @@ each preview gets its own copy of the database, branched from the main one,
 so it has the schema and the demo contacts. Without it, previews share the
 production database.
 
-## Decisions from the eval
+## Known limits
 
-### The Jev verifier: tried, measured, dropped
-
-Code can't tie every extracted value to the user's words (Hindi script,
-spoken emails, "teen saal"). Those values are saved and echoed back so the
-user can correct them. We also tried a second model,
-`typesafe/jev-1.14` (OpenRouter's `/api/alpha/decisions`), asked per value:
-"does the message support this value?" A score below 0.1 rejected the value.
-
-The rule, set before measuring: **it stays only if it catches mistakes our
-main model really makes.**
-
-| Test | What it caught | What it got wrong | Speed |
-|---|---|---|---|
-| 50 hand-made cases, half with a deliberately wrong value | 23 of 25 wrong values | 0 of 25 right values flagged | median 0.32 s |
-| The eval: 67 real turns, Claude Haiku 5.5 extracting | **0** mistakes (Haiku made none it could catch) | **1 right value rejected**: "teen" → 3 years, p 0.04 | p50 0.32 s, p90 0.36 s |
-
-On made-up mistakes it looked good. On the mistakes our main model actually
-makes, it caught nothing and cost a right answer, so it was removed (code,
-config and the `bot_decisions.verifier` column, migration 0004). The echo of
-unverified values stays: that is what catches a wrong value now.
-
-## Known limitations
-
-- **Fallback replies are English only.** The LLM writes each reply in the
-  user's language. If that call fails, or its reply breaks a check (a missing
-  placeholder, an invented ticket ID), the bot sends a fixed English template
-  instead (`src/lib/llm/templates.ts`). The bot decision panel shows when this
-  happened.
+- Fallback replies are English, even in a Hinglish chat. The decision panel
+  shows when a fallback was used.
+- Nudges are sent by hand, with no scheduling or follow-ups.
+- The code check for a detail asked twice reads English and Hinglish only.
