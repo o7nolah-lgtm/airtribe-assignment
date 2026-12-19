@@ -214,7 +214,7 @@ describe("decision_messages: every attempt is linked, one handles the message", 
   });
 });
 
-describe("years of experience: one decimal", () => {
+describe("years of experience: two decimals", () => {
   it("accepts 1.5 and 0.5 and reads them back as numbers", async () => {
     const a = await makeContact(db, { yearsExperience: 1.5 });
     const b = await makeContact(db, { yearsExperience: 0.5 });
@@ -229,9 +229,15 @@ describe("years of experience: one decimal", () => {
     await expectViolation(makeContact(db, { yearsExperience: 50.1 }), "contacts_years_experience_range");
   });
 
-  it("rounds a second decimal (the validator rounds before this)", async () => {
-    const c = await makeContact(db, { yearsExperience: 1.55 });
-    expect(c.yearsExperience).toBe(1.6);
+  it("keeps two decimals, so 3 and 4 months stay apart", async () => {
+    const a = await makeContact(db, { yearsExperience: 0.25 });
+    const b = await makeContact(db, { yearsExperience: 0.33 });
+    expect([a.yearsExperience, b.yearsExperience]).toEqual([0.25, 0.33]);
+  });
+
+  it("rounds a third decimal (the validator rounds before this)", async () => {
+    const c = await makeContact(db, { yearsExperience: 1.555 });
+    expect(c.yearsExperience).toBe(1.56);
   });
 
   it("leads store a decimal too", async () => {

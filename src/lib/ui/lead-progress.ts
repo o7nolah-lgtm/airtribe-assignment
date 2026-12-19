@@ -1,6 +1,8 @@
 // "Lead: 2 of 6 details" for the decision panel, from what the contact has
 // now. Phone always counts: it comes from the contact, never asked for.
 
+import { describeExperience } from "../llm/format";
+
 export type ContactView = {
   id: string;
   name: string | null;
@@ -26,7 +28,7 @@ export type LeadProgress = {
 };
 
 export function leadProgress(c: ContactView): LeadProgress {
-  const years = c.yearsExperience === null ? null : `${c.yearsExperience} ${c.yearsExperience === 1 ? "year" : "years"}`;
+  const years = c.yearsExperience === null ? null : c.yearsExperience === 0 ? "0 years" : describeExperience(c.yearsExperience);
   const items: ProgressItem[] = [
     { field: "name", label: "Name", value: c.name },
     { field: "email", label: "Email", value: c.email },

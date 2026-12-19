@@ -92,6 +92,10 @@ export function decide(input: DecideInput): Decision {
   } else if (turn.leadFlowActive) {
     handleLead(turn); // 4. "already enrolled" beats a new lead, inside
   }
+  // 5. In a chat with no lead in focus (a new chat), a detail saved on the
+  // contact reaches their leads too, even if the model didn't call it a
+  // correction. With a lead in focus, only that one is updated (above).
+  if (turn.focusLead === null) syncLeads(turn);
 
   // 5. Fees, dates, discounts, and a learner's own course: the team answers.
   if (said.intents.includes("pricing")) add(turn, "25", { type: "DEFER_TO_TEAM", topic: "pricing" });
@@ -536,7 +540,7 @@ function handleLead(turn: Turn) {
     if (said.intents.includes("program_question")) return askProgram(turn); // "what courses do you have?"
     // Rows 30, 31: no program yet. If we know their work, suggest the one
     // that fits; if they're unsure and we don't, ask about their work.
-    const suggestion = noSelling(turn) || fieldsToAskAgain(turn).length > 0 ? null : suggestProgram(known(turn).jobRole, input.programs);
+    const suggestion = noSelling(turn) || fieldsToAskAgain(turn).length > 0 ? null : suggestProgram(known(turn).jobRole, input.programs, input.contact.enrollments.map((e) => e.programId));
     if (suggestion) return suggest(turn, suggestion);
     if (said.intents.includes("exploring") && !noSelling(turn)) {
       add(turn, "30", { type: "EXPLORE" });
@@ -584,6 +588,20 @@ function leadExists(turn: Turn, lead: LeadRow) {
   const reAsk = fieldsToAskAgain(turn);
   if (reAsk.length > 0) return ask(turn, reAsk);
   if (Object.keys(changes).length === 0) add(turn, "6", { type: "ALREADY_LEAD", leadId: lead.id });
+}
+
+// Row 5 for the active leads the lead flow didn't already touch.
+function syncLeads(turn: Turn) {
+  const touched = new Set(
+    turn.actions.flatMap((a) =>
+      a.type === "UPDATE_LEAD" || a.type === "MOVE_LEAD" ? [a.leadId] : a.type === "MERGE_INTO_EXISTING" ? [a.fromLeadId, a.intoLeadId] : [],
+    ),
+  );
+  for (const lead of turn.activeLeads) {
+    if (touched.has(lead.id)) continue;
+    const changes = changedDetails(turn.contact.set, lead);
+    if (Object.keys(changes).length > 0) add(turn, "5", { type: "UPDATE_LEAD", leadId: lead.id, changes });
+  }
 }
 
 // Rows 10 / 11: move the focus lead to the program they meant.

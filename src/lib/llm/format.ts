@@ -2,11 +2,16 @@
 
 import type { LeadField, ProgramRef } from "../validation/types";
 
+// Saved with two decimals, so rounding to whole months gives back the months
+// they said: 0.25 → 3, 0.33 → 4, 1.17 → 1 year 2 months.
 export function describeExperience(years: number): string {
   if (years === 0) return "no work experience yet";
-  if (years < 1) return `${Math.round(years * 12)} months`;
-  if (years === 1) return "1 year";
-  return `${years} years`;
+  const total = Math.round(years * 12);
+  const y = Math.floor(total / 12);
+  const m = total % 12;
+  const part = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (y === 0) return part(m, "month");
+  return m === 0 ? part(y, "year") : `${part(y, "year")} ${part(m, "month")}`;
 }
 
 export const FIELD_LABELS: Record<LeadField, string> = {

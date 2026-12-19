@@ -97,7 +97,7 @@ describe("templates", () => {
   it("the lead recap lists all six, phone included", () => {
     const t = templateReply(input([{ type: "CREATE_LEAD", lead: LEAD, reactivateLeadId: null }]));
     expect(t).toBe(
-      "Thanks, here's what I have:\nName: Riya Sharma\nEmail: riya@example.com\nPhone: +919990000011\nProgram: Product Management\nExperience: 1.5 years\nCurrent role: Analyst at Acme\nThe team will reach out to you soon.",
+      "Thanks, here's what I have:\nName: Riya Sharma\nEmail: riya@example.com\nPhone: +919990000011\nProgram: Product Management\nExperience: 1 year 6 months\nCurrent role: Analyst at Acme\nThe team will reach out to you soon.",
     );
   });
 

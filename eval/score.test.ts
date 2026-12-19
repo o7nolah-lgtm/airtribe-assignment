@@ -160,7 +160,7 @@ describe("scoreTurn", () => {
   it("experience compares the saved years", () => {
     const u = "about 8 months";
     const out = output({ intents: ["lead_interest"] }, { experience: { value: { from: { years: 0, months: 8 }, to: null }, quote: "8 months", from_confirmation: false } });
-    expect(score({ intents: ["lead_interest"], fields: { experience: 0.7 } }, u, out).ok).toBe(true);
+    expect(score({ intents: ["lead_interest"], fields: { experience: 0.67 } }, u, out).ok).toBe(true);
     expect(score({ intents: ["lead_interest"], fields: { experience: 8 } }, u, out).ok).toBe(false);
   });
 

@@ -8,6 +8,7 @@ import type { LlmErrorKind } from "@/lib/llm/errors";
 import { groupPlaces, timeBreaks } from "@/lib/ui/groups";
 import { standing } from "@/lib/ui/lead-progress";
 import { shownMessages } from "@/lib/ui/messages";
+import { pollDelay } from "@/lib/ui/poll";
 import { createdNotices, type Notice } from "@/lib/ui/toasts";
 import { Composer } from "./composer";
 import { DecisionPanel, type PanelSubject } from "./decision-panel";
@@ -38,7 +39,6 @@ type Row = {
 };
 
 const KEY_ERRORS = new Set(["invalid_key", "no_credits", "no_model_access", "rate_limited", "model_not_allowed"]);
-const POLL_MS = 1_200;
 
 export function ChatPane(props: { conversationId: string; onOpenKey: () => void; onTurn: () => void; onBack: () => void }) {
   const { conversationId, onOpenKey, onTurn, onBack } = props;
@@ -46,6 +46,8 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
   const [poll, setPoll] = useState<Poll | null>(null);
   const [decisions, setDecisions] = useState<{ list: Decision[]; programs: Map<string, string> } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Failed polls in a row. Each one schedules the next try (pollDelay).
+  const [failures, setFailures] = useState(0);
   const [decisionsError, setDecisionsError] = useState<string | null>(null);
   const [locals, setLocals] = useState<Local[]>([]);
   const [inFlight, setInFlight] = useState(0);
@@ -66,8 +68,10 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
     if (p.ok) {
       setPoll(p.data);
       setLoadError(null);
-    } else if (!p.ok) {
+      setFailures(0);
+    } else {
       setLoadError(p.error.message);
+      setFailures((n) => n + 1);
     }
     if (d.ok) {
       const programs = new Map(d.data.programs.map((x) => [x.id, x.name]));
@@ -87,13 +91,16 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
     void load();
   }, [load]);
 
-  // Keep polling while the bot is working on something.
+  // Keep polling while the bot is working on something, and after a failed
+  // poll until one works. `failures` changes on every failed try, so each
+  // one schedules the next.
   const busy = inFlight > 0 || !!poll?.processing || !!poll?.pending;
   useEffect(() => {
-    if (!busy) return;
-    const t = setTimeout(() => void load(), POLL_MS);
+    const delay = pollDelay({ busy, failures });
+    if (delay === null) return;
+    const t = setTimeout(() => void load(), delay);
     return () => clearTimeout(t);
-  }, [busy, poll, load]);
+  }, [busy, poll, failures, load]);
 
   // Drop local copies once the server has them.
   const serverIds = useMemo(() => new Set((poll?.messages ?? []).map((m) => m.clientMessageId).filter(Boolean)), [poll]);
@@ -152,6 +159,7 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
       error = r.data.error;
     }
     if (error && KEY_ERRORS.has(error.kind)) store.markError(error.kind as LlmErrorKind, error.ui.title);
+    if (r.ok && r.data.status === "done") store.markWorking(); // the key works again: drop "Out of credits"
     setLocals((ls) => ls.map((l) => (l.clientMessageId === clientMessageId ? { ...l, state: error ? "failed" : "sending", error } : l)));
     await load();
     // Sent and handled: the server's copy replaces the local one.

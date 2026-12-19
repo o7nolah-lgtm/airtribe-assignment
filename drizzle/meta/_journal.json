@@ -43,6 +43,13 @@
       "when": 1797549431859,
       "tag": "0005_program_facts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797655480090,
+      "tag": "0006_experience_two_decimals",
+      "breakpoints": true
     }
   ]
 }

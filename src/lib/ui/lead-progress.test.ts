@@ -33,6 +33,7 @@ describe("leadProgress", () => {
     expect(leadProgress({ ...full, leads: [{ programId: PM.id, programName: PM.name, status: "active" }] })).toMatchObject({ have: 6, leadCreated: true });
     expect(leadProgress({ ...full, leads: [{ programId: PM.id, programName: PM.name, status: "withdrawn" }] }).leadCreated).toBe(false);
     expect(leadProgress(full).items.find((i) => i.label === "Experience")!.value).toBe("1 year");
+    expect(leadProgress({ ...full, yearsExperience: 0.25 }).items.find((i) => i.label === "Experience")!.value).toBe("3 months");
   });
 });
 

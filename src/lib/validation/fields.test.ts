@@ -101,12 +101,13 @@ describe("validateExperience", () => {
     [{ years: 0, months: 6 }, 0.5],
     [{ years: 0, months: 18 }, 1.5],
     [{ years: 2.5, months: 0 }, 2.5],
-    [{ years: 0, months: 3 }, 0.3],
-    [{ years: 0, months: 1 }, 0.1],
+    [{ years: 0, months: 3 }, 0.25],
+    [{ years: 0, months: 4 }, 0.33],
+    [{ years: 0, months: 1 }, 0.08],
     [{ years: 0, months: 0 }, 0],
     [{ years: 50, months: 0 }, 50],
-    [{ years: 1.55, months: 0 }, 1.6],
-    [{ years: 2.04, months: 0 }, 2],
+    [{ years: 1.555, months: 0 }, 1.56],
+    [{ years: 2.004, months: 0 }, 2],
     [{ years: 2, months: null }, 2], // null or missing counts as 0
     [{ months: 6 }, 0.5],
   ])("accepts %j as %j", (input, value) => {

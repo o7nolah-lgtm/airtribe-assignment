@@ -19,6 +19,11 @@ export type KeyState = { key: string | null; model: ModelId; status: KeyStatus }
 
 const EMPTY: KeyState = { key: null, model: DEFAULT_MODEL, status: { kind: "none" } };
 
+// A message just worked with this key: a key error shown before is over.
+export function statusAfterWorking(s: KeyStatus): KeyStatus {
+  return s.kind === "error" ? { kind: "checked" } : s;
+}
+
 let cache: KeyState | null = null;
 const listeners = new Set<() => void>();
 
@@ -56,8 +61,13 @@ export function useKeyStore() {
   // Only on the user's click ("Use free model"): never switched silently.
   const setModel = useCallback((model: ModelId) => save({ ...load(), model }), []);
   const markError = useCallback((error: LlmErrorKind, title: string) => save({ ...load(), status: { kind: "error", error, title } }), []);
+  const markWorking = useCallback(() => {
+    const now = load();
+    const status = statusAfterWorking(now.status);
+    if (status !== now.status) save({ ...now, status });
+  }, []);
   const clear = useCallback(() => save({ ...EMPTY, model: load().model }), []);
-  return { ...state, setKey, setModel, markError, clear };
+  return { ...state, setKey, setModel, markError, markWorking, clear };
 }
 
 export const modelLabel = (id: string) => MODELS.find((m) => m.id === id)?.label ?? id;

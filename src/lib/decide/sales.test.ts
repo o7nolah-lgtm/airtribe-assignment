@@ -119,6 +119,13 @@ describe("unsure visitors (rows 30, 31)", () => {
     expect(types(d)).toEqual(["EXPLORE"]);
   });
 
+  it("never suggests a program they're already enrolled in", () => {
+    const enrolled = contact({ jobRole: "Software Engineer", enrollments: [{ programId: BE.id, cohort: "Cohort 5" }] });
+    const d = run(said({ intents: ["exploring"] }), enrolled);
+    expect(d.actions).not.toContainEqual({ type: "SUGGEST_PROGRAM", programId: BE.id });
+    expect(suggestProgram("Software Engineer", PROGRAMS, [BE.id])).toBeNull();
+  });
+
   it("answering our question about their work while unsure: suggests one", () => {
     const d = run(said({ accepted: { jobRole: "Software Developer" } }), contact(), waitingOn({ kind: "fields", fields: ["jobRole"] }));
     expect(d.actions).toEqual([{ type: "SUGGEST_PROGRAM", programId: BE.id }]);

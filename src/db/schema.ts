@@ -66,10 +66,11 @@ const updatedAt = () =>
     .defaultNow()
     .$onUpdate(() => new Date());
 
-// Years of experience with one decimal: "1.5 years" → 1.5, "6 months" → 0.5.
-// numeric(3,1) rounds extra decimals; the validator rounds explicitly first.
+// Years of experience with two decimals, so every month count survives:
+// "1.5 years" → 1.5, "3 months" → 0.25, "4 months" → 0.33. numeric(4,2)
+// rounds extra decimals; the validator rounds explicitly first.
 const yearsExperience = () =>
-  numeric("years_experience", { precision: 3, scale: 1, mode: "number" });
+  numeric("years_experience", { precision: 4, scale: 2, mode: "number" });
 
 // Loose structural checks as a last line of defence. The real validation
 // (libphonenumber, email rules) runs in code before anything is written.

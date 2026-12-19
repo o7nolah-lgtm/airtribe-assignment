@@ -124,7 +124,7 @@ export const CASES: EvalCase[] = [
     { intents: ["off_topic"] }),
   one("en-refuse-email", "English", ["refusal", "lead"],
     "I'd rather not give my email out. Experience is about 8 months, as an intern.",
-    { intents: ["lead_interest"], refusedFields: ["email"], fields: { experience: 0.7, jobRole: /intern/i } },
+    { intents: ["lead_interest"], refusedFields: ["email"], fields: { experience: 0.67, jobRole: /intern/i } },
     { bot: ask("email", "experience") }),
   one("en-vague-account", "English", ["vague", "ticket"],
     "hey I have an issue with my account, can someone help",

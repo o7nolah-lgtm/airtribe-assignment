@@ -48,9 +48,10 @@ export function validatePhone(input: string): FieldResult<string> {
   return phone?.isValid() ? ok(phone.number) : bad("bad_format");
 }
 
-// One decimal place. Number.EPSILON avoids 1.55 * 10 = 15.4999... rounding down.
-function roundOneDecimal(x: number): number {
-  return Math.round((x + Number.EPSILON) * 10) / 10 + 0; // + 0 turns -0 into 0
+// Two decimal places, so each month count survives (3 months → 0.25, 4 →
+// 0.33). Number.EPSILON avoids 1.005 * 100 = 100.4999... rounding down.
+function roundTwoDecimals(x: number): number {
+  return Math.round((x + Number.EPSILON) * 100) / 100 + 0; // + 0 turns -0 into 0
 }
 
 const isPart = (x: unknown): x is number | null | undefined =>
@@ -67,7 +68,7 @@ function durationYears(x: unknown): number | null {
 
 function inRange(total: number, flags: Flag[]): FieldResult<number> {
   if (total < 0) return bad("out_of_range");
-  const years = roundOneDecimal(total);
+  const years = roundTwoDecimals(total);
   if (years > LIMITS.experienceMax) return bad("out_of_range");
   return ok(years, flags);
 }
@@ -78,7 +79,7 @@ function hasNegative(x: unknown): boolean {
 }
 
 // { years, months }, or a range of two from which the lower end is kept.
-// Code does the maths; the result has one decimal.
+// Code does the maths; the result has two decimals.
 export function validateExperience(input: ExperienceInput | unknown): FieldResult<number> {
   if (typeof input !== "object" || input === null) return bad("bad_format");
   if ("min" in input || "max" in input) {
