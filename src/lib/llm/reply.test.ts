@@ -363,7 +363,7 @@ describe("writeReply (mocked OpenRouter)", () => {
   it("writes the reply and fills the placeholders with the real values", async () => {
     const r = await writeReply({ ...req, fetch: fakeFetch(completion({ reply: "Arre, sorry. Ticket {{ticket_1}} raise kar diya hai, team aapse jaldi baat karegi." })) });
     expect(r.text).toBe("Arre, sorry. Ticket TKT-1042 raise kar diya hai, team aapse jaldi baat karegi.");
-    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v8", tokensIn: 1200 });
+    expect(r.log).toMatchObject({ fallback: null, retry: null, promptVersion: "reply-v9", tokensIn: 1200 });
   });
 
   it("sends the brief: language, recent chat, the user's message (as data), goal, facts, question, program facts", async () => {

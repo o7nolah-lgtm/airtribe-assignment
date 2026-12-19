@@ -47,6 +47,7 @@ export const RULE_NAMES: Record<string, string> = {
   "33": "Respect a no",
   "34": "Skipped: ask another way, then stop",
   "35": "No selling in support",
+  "36": "Goodbye: close, ask nothing",
 };
 
 export const ruleName = (id: string): string => RULE_NAMES[id] ?? "Unnamed rule";

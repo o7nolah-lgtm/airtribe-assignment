@@ -12,6 +12,7 @@ export type Intent =
   | "ticket_status" //    asks about a ticket they already have
   | "pricing" //          fees, dates, discounts, policies
   | "course_question" //  a learner's question about their own course: sessions, schedule, assignments
+  | "goodbye" //          ends the chat: "bye"
   | "opt_out" //          an explicit "stop" / "don't contact me"
   | "decline" //          a plain "no" (matters only as a reply to a nudge)
   | "later" //            "maybe later"

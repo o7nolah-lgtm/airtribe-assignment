@@ -58,6 +58,16 @@ export function decide(input: DecideInput): Decision {
     return finish(turn);
   }
 
+  // 36. They said bye, and nothing else to act on: close, ask nothing. A
+  // problem we were asking about is still filed, so it isn't lost.
+  if (turn.actions.length === 0 && goodbyeOnly(said)) {
+    turn.noQuestions = true;
+    if (input.conversation.pendingQuestion?.kind === "clarify") handleTickets(turn);
+    if (turn.actions.length === 0) add(turn, "36", { type: "GREET", done: true });
+    turn.question = null;
+    return finish(turn);
+  }
+
   // 33. A plain "no" outside a nudge: respect it. Stop asking, keep what
   // they shared, and don't mark them as not interested for good.
   if (turn.actions.length === 0 && respectNo(turn)) {
@@ -128,6 +138,18 @@ function respectNo(turn: Turn): boolean {
     said.issues.length === 0 &&
     said.refusedFields.length === 0 && // a "no" to one detail is row 2a
     said.wrongFields.length === 0 && // "no, that email is wrong" is a correction (rows 3b, 3c)
+    Object.keys(said.details.accepted).length === 0
+  );
+}
+
+// Row 36: "bye", perhaps with "thanks", "ok" or "no", and nothing to act on.
+function goodbyeOnly(said: Said): boolean {
+  return (
+    said.intents.includes("goodbye") &&
+    said.intents.every((i) => i === "goodbye" || i === "greeting" || i === "agreement" || i === "decline") &&
+    said.issues.length === 0 &&
+    said.wrongFields.length === 0 &&
+    said.refusedFields.length === 0 &&
     Object.keys(said.details.accepted).length === 0
   );
 }
@@ -207,6 +229,10 @@ function takeSuggestion(said: Said, input: DecideInput): { said: Said; taken: bo
 function noMeansRefusal(said: Said, input: DecideInput): { said: Said; refused: boolean } {
   const q = input.conversation.pendingQuestion;
   if (q?.kind !== "fields" || !said.intents.includes("decline") || input.contact.pendingNudge !== null) return { said, refused: false };
+  // With no program in the chat there's nothing else a bare "no" could keep:
+  // they aren't interested (row 33).
+  const program = input.contact.interestedProgramId ?? said.details.accepted.programId ?? input.contact.leads.find((l) => l.status === "active")?.programId;
+  if (!program && said.refusedFields.length === 0 && said.wrongFields.length === 0) return { said, refused: false };
   const intents = said.intents.filter((i) => i !== "decline");
   // They named what they refuse, or what's wrong: the "no" adds nothing.
   if (said.refusedFields.length > 0 || said.wrongFields.length > 0) return { said: { ...said, intents }, refused: false };

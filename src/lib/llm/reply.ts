@@ -150,8 +150,11 @@ export function buildBrief(input: ReplyInput): Brief {
 
   // A hello gets a question; a "thanks" or "bye" may not. The writer decides.
   const greetOnly = actions.length > 0 && actions.every((x) => x.type === "GREET");
+  // Nor may steering back with nothing pending: someone who keeps sending
+  // unrelated messages isn't asked the same thing every time.
+  const steerOnly = waitingOn === null && actions.length > 0 && actions.every((x) => x.type === "STEER" && !x.reask);
   const questionRule: QuestionRule =
-    draft.asks.length > 0 && !greetOnly
+    draft.asks.length > 0 && !greetOnly && !steerOnly
       ? "required"
       : actions.some((x) => NO_QUESTION.has(x.type) || (x.type === "GREET" && x.done))
         ? "none"
@@ -198,7 +201,7 @@ function goalFor(a: Action, name: (id: string | null | undefined) => string, wai
     case "STEER":
       if (a.reask) return `${OFF_TOPIC_GOAL} Then bring the chat back to the question below, in a way that connects to what they said, in fresh words.`;
       if (waiting) return `${OFF_TOPIC_GOAL} Then bring the chat back gently to what we were talking about (see <waiting_on>), in a way that connects to what they said. Don't repeat that question this time.`;
-      return `${OFF_TOPIC_GOAL} Then say what you can help with, in a way that connects to what they said, and ask if there's anything there you can help with.`;
+      return `${OFF_TOPIC_GOAL} Then say what you can help with, in a way that connects to what they said, and ask if there's anything there you can help with. But if <recent_chat> shows you already did that twice or more, don't do it again: one short, friendly sentence, no question, and leave it to them.`;
     case "EMERGENCY":
       return "They mentioned an emergency or someone in danger. Calmly and kindly: say you're sorry, tell them to contact their local emergency services right away, and say briefly what you can help with here. No jokes, no advice about the emergency itself, no question.";
     case "EXPLORE":
