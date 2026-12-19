@@ -119,9 +119,11 @@ function respectNo(turn: Turn): boolean {
   return (
     said.intents.includes("decline") &&
     input.contact.pendingNudge === null &&
+    input.conversation.pendingQuestion?.kind !== "clarify" && // row 14: the problem they reported is still filed
     !said.intents.some((i) => (LEAD_INTENTS as readonly string[]).includes(i) || i === "exploring") &&
     said.issues.length === 0 &&
     said.refusedFields.length === 0 && // a "no" to one detail is row 2a
+    said.wrongFields.length === 0 && // "no, that email is wrong" is a correction (rows 3b, 3c)
     Object.keys(said.details.accepted).length === 0
   );
 }
@@ -202,8 +204,8 @@ function noMeansRefusal(said: Said, input: DecideInput): { said: Said; refused: 
   const q = input.conversation.pendingQuestion;
   if (q?.kind !== "fields" || !said.intents.includes("decline") || input.contact.pendingNudge !== null) return { said, refused: false };
   const intents = said.intents.filter((i) => i !== "decline");
-  // They named what they refuse: that's the refusal, the "no" adds nothing.
-  if (said.refusedFields.length > 0) return { said: { ...said, intents }, refused: false };
+  // They named what they refuse, or what's wrong: the "no" adds nothing.
+  if (said.refusedFields.length > 0 || said.wrongFields.length > 0) return { said: { ...said, intents }, refused: false };
   if (Object.keys(said.details.accepted).length > 0 || said.issues.length > 0) return { said, refused: false };
   return { said: { ...said, intents, refusedFields: [...q.fields] }, refused: true };
 }

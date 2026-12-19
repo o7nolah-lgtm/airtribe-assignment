@@ -272,7 +272,10 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
     try {
       committed = await commitTurn(deps, { conversationId, token, ids, understanding, log: outcome.log, recent, earlier });
     } catch (err) {
-      if (!(err instanceof LeadConflict) || attempt === 1) throw err;
+      if (err instanceof LeadConflict && attempt === 0) continue;
+      if (err instanceof LeaseLost) throw err;
+      await saveFailed(deps, { conversationId, token, ids, log: outcome.log }, err);
+      return logTiming();
     }
   }
   if (!committed) return logTiming();
@@ -297,6 +300,32 @@ async function runTurn(deps: PipelineDeps, conversationId: string, token: string
     UPDATE bot_decisions SET reply_fallback = ${reply.log.fallback !== null}, reply_log = ${JSON.stringify(reply.log)}::jsonb
     WHERE id = ${committed.decisionId}`);
   logTiming();
+}
+
+// The turn can't be saved (the database refused something in it). Mark its
+// messages failed, so the chat isn't stuck behind the lease and nothing runs
+// them again, at the user's cost, until they press Retry. If even this can't
+// be written, the database is down: throw the first error, and the lease runs
+// out as after any crash.
+async function saveFailed(deps: PipelineDeps, t: { conversationId: string; token: string; ids: number[]; log: ExtractionLog }, cause: unknown) {
+  // Never the message: it can hold the query's values, so the user's text.
+  const pg = (cause instanceof Error && cause.cause ? cause.cause : cause) as { code?: string; constraint?: string };
+  const why = [pg?.code, pg?.constraint].filter(Boolean).join(" ") || "unknown error";
+  try {
+    await deps.db.transaction(async (tx) => {
+      await fence(tx, t.conversationId, t.token);
+      const [d] = await tx
+        .insert(botDecisions)
+        // Postgres text can't hold a null character, which may be why it failed.
+        .values({ conversationId: t.conversationId, outcome: "failed", ...logColumns(t.log), rawOutput: t.log.raw?.replaceAll("\u0000", "") ?? null, error: `bad_output: couldn't save the turn (${why})` })
+        .returning({ id: botDecisions.id });
+      await tx.insert(decisionMessages).values(t.ids.map((messageId) => ({ decisionId: d!.id, messageId, handled: false })));
+      await tx.update(messages).set({ status: "failed" }).where(and(inArray(messages.id, t.ids), eq(messages.status, "pending")));
+    });
+  } catch (err) {
+    throw err instanceof LeaseLost ? err : cause;
+  }
+  logLlm("error", "turn_save_failed", { conversationId: t.conversationId, why });
 }
 
 async function commitTurn(

@@ -59,11 +59,10 @@ export async function callStructured<T>(c: StructuredCall<T>): Promise<CallResul
   };
 
   const started = performance.now();
-  const res = await send(c.fetch, `${OPENROUTER_BASE_URL}/chat/completions`, c.key, c.timeoutMs, {
+  const { res, text } = await send(c.fetch, `${OPENROUTER_BASE_URL}/chat/completions`, c.key, c.timeoutMs, {
     method: "POST",
     body: JSON.stringify(body),
   });
-  const text = await readText(res, c.key);
   if (!res.ok) throw httpError(res.status, text, c.key);
 
   const payload = parseJson(text);
@@ -103,8 +102,7 @@ export async function callStructured<T>(c: StructuredCall<T>): Promise<CallResul
 // "Test & save" in the key popup, step 1: is the key valid? GET /key.
 export async function checkKey(key: string, fetchFn?: FetchLike): Promise<{ label: string | null; limitRemaining: number | null; usage: number | null }> {
   if (!key) throw new LlmError("no_key", "No OpenRouter key");
-  const res = await send(fetchFn, `${OPENROUTER_BASE_URL}/key`, key, CALLS.keyCheck.timeoutMs, { method: "GET" });
-  const text = await readText(res, key);
+  const { res, text } = await send(fetchFn, `${OPENROUTER_BASE_URL}/key`, key, CALLS.keyCheck.timeoutMs, { method: "GET" });
   if (!res.ok) throw httpError(res.status, text, key);
   const data = keyShape.safeParse(parseJson(text));
   if (!data.success) throw new LlmError("bad_output", "Unexpected answer from /key", { secrets: [key] });
@@ -136,30 +134,27 @@ export function sameModel(asked: string, served: string): boolean {
 
 // ─── Plumbing ─────────────────────────────────────────────────────────────────
 
-async function send(fetchFn: FetchLike | undefined, url: string, key: string, timeoutMs: number, init: RequestInit) {
+// The time limit covers the whole answer, body included: a server can send
+// its headers at once and the body much later.
+async function send(fetchFn: FetchLike | undefined, url: string, key: string, timeoutMs: number, init: RequestInit): Promise<{ res: Response; text: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response | undefined;
   try {
-    return await (fetchFn ?? fetch)(url, {
+    res = await (fetchFn ?? fetch)(url, {
       ...init,
       signal: controller.signal,
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     });
+    return { res, text: await res.text() };
   } catch (err) {
     if (controller.signal.aborted) throw new LlmError("timeout", `No answer within ${timeoutMs} ms`, { secrets: [key] });
+    if (res) throw new LlmError("network", "Connection dropped while reading the answer", { secrets: [key] });
     const message = err instanceof Error ? err.message : String(err);
     logLlm("warn", "openrouter_network_error", { url, message }, [key]);
     throw new LlmError("network", `Network error: ${message}`, { secrets: [key] });
   } finally {
     clearTimeout(timer);
-  }
-}
-
-async function readText(res: Response, key: string): Promise<string> {
-  try {
-    return await res.text();
-  } catch {
-    throw new LlmError("network", "Connection dropped while reading the answer", { secrets: [key] });
   }
 }
 

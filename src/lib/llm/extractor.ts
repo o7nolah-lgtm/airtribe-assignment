@@ -130,14 +130,20 @@ export function toUnderstanding(
     programChange: out.program_change,
     issues: out.issues.slice(0, 2).map((i) => ({
       category: i.category,
-      summary: i.summary,
-      details: i.details,
+      ...issueText(i, ctx.messageText),
       vague: i.vague,
       claimsPaid: i.claims_paid,
       programId: programIdFor(i.program, ctx.programs),
       match: toMatch(i.match, i.ticket, ctx.allOpenTickets),
     })),
   };
+}
+
+// The schema allows blank text but a ticket can't have it: fall back to the
+// other field, then to what they wrote.
+function issueText(i: { summary: string; details: string }, messageText: string) {
+  const details = i.details.trim() || i.summary.trim() || messageText.trim();
+  return { summary: i.summary.trim() || details.slice(0, 80), details };
 }
 
 type RawDetail = { value: string; quote: string | null; from_confirmation: boolean } | null;
