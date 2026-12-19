@@ -3,16 +3,26 @@
 Approved plan. `CLAUDE.md` holds the working rules; the brief is kept out of
 the repo; this file holds the design decisions and build order.
 
-## Status (2026-12-18)
+## Status (2026-12-19)
 
-- **Done and pushed:** steps 0–6 and 8, the reply guardrails and backend
-  model choice. `claude/airtribe-bot` is ahead of `main`.
-- **Step 9, deploy (code ready, not deployed yet):** the app uses Neon's
+- **Done and pushed to `main`:** steps 0–9, the leads, tickets and contacts
+  screens, basic nudges and the README. The old `claude/airtribe-bot`
+  branch was merged and deleted.
+- **Prompts:** `extract-v5`, `reply-v8`.
+- **Since the deploy:** fixes from live chats (opt-out ends the turn, a
+  warm close once done, the writer sees the name, lead, open tickets and
+  earlier chat, `agreement` and `about_me` intents), fewer DB round trips,
+  new visitors get the first free demo number, and four review fixes (a
+  turn the database refuses is marked failed once instead of jamming the
+  chat; the LLM time limit covers the body; a "no" to a clarifying
+  question still files the ticket; "no, that email is wrong" is a
+  correction).
+- **Step 9, deploy (live at https://airtribe-assignment-five.vercel.app):** the app uses Neon's
   pooled `DATABASE_URL`; `npm run db:deploy` migrates and seeds over the
   direct `DATABASE_URL_UNPOOLED` (from `.env.neon.local`, never `.env.local`).
   Turn routes have `maxDuration = 120`; a worst-case turn is 50 s; the lease
   is 150 s; a request starts no turn it can't finish (`timing.ts`). README
-  "Deploy" has the steps. Waits on your Vercel and Neon accounts.
+  "Deploy" has the steps.
 - **Demo numbers:** "A new visitor" now asks the server for the next free
   demo number (the button used to make a random one in the browser, which
   could clash). Two clicks at once get two numbers (forced-race test).
@@ -86,29 +96,18 @@ the repo; this file holds the design decisions and build order.
   (migration 0005); the reply writer may quote them. Prompts `extract-v3`,
   `reply-v4`. 791 tests pass.
 - **Open:**
-  - Bugs from the live run on Haiku (2026-12-18, fixes after the deploy):
-    row 2b never fires (the extractor's refused email plus a decline goes to
-    row 33, and row 33 clears the pending question so a second "no" has
-    nothing to refuse); a bare "ok" read as a greeting counts as a skip
-    (row 34); the echoed value is still said in the reply's own words after
-    a retry; the template and `{{echo}}` are English in Hinglish chats; name
-    and email asked up to three times running; "how does it run?" answered
-    only for programs with `format`; `eval/chats.ts` makes random phone
-    numbers instead of demo ones.
-  - Not done: lead labels "not asked yet" / "asked" / "declined"; a ticket
-    card instead of the lead checklist in support-only chats; a source
-    airtribe page for every program fact (3 of 5 programs have no facts).
+  - Still open from the 2026-12-18 live run: the template is English in
+    Hinglish chats; "how does it run?" is answered only for programs with
+    `format`; `eval/chats.ts` makes random phone numbers instead of demo
+    ones. (Row 2b, "ok" as a greeting, the echo and asking twice are fixed.)
+  - 3 of 5 programs have no airtribe.live page, so they have no facts.
   - Eval not rerun since `extract-v3` and `reply-v4`, and its cases don't
-    know the new intents: "which course is better for me?" still expects
-    `program_question` or `lead_interest`, where `exploring` is now meant.
+    know the newer intents (`exploring`, `emergency`, `agreement`,
+    `about_me`).
   - No committed UI smoke test yet: Playwright would be a new dependency
     (needs your OK). Step 8 was checked by a throwaway headless-Chrome script.
   - Seed rule loosened by the sales-flow work: a duration ("about 16 weeks")
     is now allowed in a program's `format`, nowhere else. Keep or remove?
-  - Hide the lead checklist in ticket-only chats?
-  - Lead rows say "not asked yet" for a missing detail, even when the bot
-    asked and the contact skipped it. Say "missing" instead, or track what
-    was asked?
   - "Cheapest paid" for Luna was asked for, but Haiku and Luna cost the
     same on OpenRouter (Dec 2026), so the popup says "paid backup".
   - shadcn/ui is in the stack but not used: native `<dialog>` for the popup
@@ -317,7 +316,7 @@ stays only if it catches mistakes our main LLM really makes. Code and the
   `anthropic/claude-haiku-5.5`, backup `openai/gpt-6-luna`, free
   `nvidia/nemotron-3.5-super-vl:free` (was GLM 5.3 free, dropped for 429s). Each has providers with structured outputs;
   `require_parameters: true` routes only to those. No automatic switching.
-- **Prompt versions:** `extract-v3`, `reply-v4` (in `config.ts`, logged on
+- **Prompt versions:** `extract-v5`, `reply-v8` (in `config.ts`, logged on
   every decision). Bump on any prompt change.
 - **Extraction:** one call, strict JSON schema generated from the Zod schema
   (a test checks it's strict), temperature 0 where the model takes it (Haiku 5.5 and GPT-6 Luna don't: with `require_parameters` it left no provider, 404), 20 s, 1,000 output tokens.
