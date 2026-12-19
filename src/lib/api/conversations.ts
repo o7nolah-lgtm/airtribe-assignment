@@ -24,9 +24,11 @@ const openSchema = z
   .refine((b) => (b.phone === undefined) !== (b.newVisitor === undefined), "Send a phone, or newVisitor: true (not both).");
 
 // New visitors get demo numbers: the seeded people's range, +91 99900 00001
-// and up, counted on from the highest one in use.
+// and up. Each gets the first free one from 00016, so a number someone typed
+// near the top of the range doesn't use the rest up.
 const DEMO_PREFIX = "+9199900";
 const DEMO_DIGITS = 5;
+const FIRST_VISITOR = 16; // 00001 to 00015 are the seeded people
 
 // Finds or creates the contact for this phone (or a new visitor) and starts
 // a new conversation. Also returns the contact's earlier conversations,
@@ -56,17 +58,16 @@ export async function openChat(req: Request, deps: ApiDeps): Promise<Response> {
   return json({ conversation: { id: conv!.id, createdAt: conv!.createdAt }, contact: contact!, previous }, 201);
 }
 
-// The next free demo number after the highest one in use. Two at once
+// The first free demo number from FIRST_VISITOR. Two at once
 // may pick the same one: the unique phone lets one through, the other tries
 // the next.
 async function newVisitor(deps: ApiDeps) {
   for (let attempt = 0; attempt < 10; attempt++) {
-    const r = await deps.db.execute<{ max: string | null }>(
-      sql`SELECT max(phone) AS max FROM contacts WHERE phone ~ ${`^\\${DEMO_PREFIX}[0-9]{${DEMO_DIGITS}}$`}`,
-    );
-    const last = r.rows[0]?.max ? Number(r.rows[0].max.slice(DEMO_PREFIX.length)) : 0;
-    const next = last + 1;
-    if (next >= 10 ** DEMO_DIGITS) throw new ApiError(503, "demo_numbers_used_up", "No demo numbers are left for new visitors.");
+    const r = await deps.db.execute<{ next: number | null }>(sql`
+      SELECT min(n)::int AS next FROM generate_series(${FIRST_VISITOR}::int, ${10 ** DEMO_DIGITS - 1}::int) AS n
+      WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE phone = ${DEMO_PREFIX} || lpad(n::text, ${DEMO_DIGITS}::int, '0'))`);
+    const next = r.rows[0]?.next;
+    if (!next) throw new ApiError(503, "demo_numbers_used_up", "No demo numbers are left for new visitors.");
     const [made] = await deps.db
       .insert(contacts)
       .values({ phone: `${DEMO_PREFIX}${String(next).padStart(DEMO_DIGITS, "0")}` })

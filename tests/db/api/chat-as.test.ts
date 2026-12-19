@@ -35,7 +35,7 @@ describe("POST /api/conversations { newVisitor: true }", () => {
   });
 
   // Forced, not hoped for: a lock that lets reads through but holds writes
-  // makes both clicks read the same highest number and try to insert the
+  // makes both clicks read the same free number and try to insert the
   // same new one. Only then is the lock released.
   it("two clicks at the same moment get two numbers and two contacts", async () => {
     await db.insert(contacts).values({ phone: "+919990000015" });
@@ -60,6 +60,16 @@ describe("POST /api/conversations { newVisitor: true }", () => {
     } finally {
       await locker.end();
     }
+  });
+
+  it("a number typed near the top of the range doesn't use the rest up", async () => {
+    await db.insert(contacts).values({ phone: "+919990000015" });
+    const api = apiFor(db, charged);
+    expect((await read(api.open({ phone: "+919990099999" }))).status).toBe(201);
+    const a = await read(api.open({ newVisitor: true }));
+    const b = await read(api.open({ newVisitor: true }));
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect([a.body!.contact.phone, b.body!.contact.phone]).toEqual(["+919990000016", "+919990000017"]);
   });
 
   it("takes a phone or newVisitor, not both and not neither", async () => {
@@ -116,7 +126,7 @@ describe("GET /api/conversations/:id for the decision panel", () => {
 });
 
 // Waits until `count` inserts into contacts are queued behind the lock, so
-// both clicks have already read the highest number. The observer is inside
+// both clicks have already read the same free number. The observer is inside
 // the lock's transaction, which keeps one pg_stat_activity snapshot unless
 // it is cleared.
 async function waitForBlockedInserts(observer: Client, count: number, timeoutMs = 3000) {
