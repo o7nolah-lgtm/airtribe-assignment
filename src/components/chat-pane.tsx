@@ -48,6 +48,7 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
   const [loadError, setLoadError] = useState<string | null>(null);
   // Failed polls in a row. Each one schedules the next try (pollDelay).
   const [failures, setFailures] = useState(0);
+  const [gone, setGone] = useState(false); // no such chat (a bad link)
   const [decisionsError, setDecisionsError] = useState<string | null>(null);
   const [locals, setLocals] = useState<Local[]>([]);
   const [inFlight, setInFlight] = useState(0);
@@ -69,9 +70,11 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
       setPoll(p.data);
       setLoadError(null);
       setFailures(0);
+      setGone(false);
     } else {
       setLoadError(p.error.message);
       setFailures((n) => n + 1);
+      setGone(p.status === 404 || p.status === 400);
     }
     if (d.ok) {
       const programs = new Map(d.data.programs.map((x) => [x.id, x.name]));
@@ -96,11 +99,11 @@ export function ChatPane(props: { conversationId: string; onOpenKey: () => void;
   // one schedules the next.
   const busy = inFlight > 0 || !!poll?.processing || !!poll?.pending;
   useEffect(() => {
-    const delay = pollDelay({ busy, failures });
+    const delay = pollDelay({ busy, failures, gone });
     if (delay === null) return;
     const t = setTimeout(() => void load(), delay);
     return () => clearTimeout(t);
-  }, [busy, poll, failures, load]);
+  }, [busy, poll, failures, gone, load]);
 
   // Drop local copies once the server has them.
   const serverIds = useMemo(() => new Set((poll?.messages ?? []).map((m) => m.clientMessageId).filter(Boolean)), [poll]);

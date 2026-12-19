@@ -21,9 +21,12 @@ describe("describeExperience", () => {
     [3, 0, "3 years"],
     [1, 2, "1 year 2 months"],
     [2, 6, "2 years 6 months"],
+    [3.4, 0, "3.4 years"],
+    [2.7, 0, "2.7 years"],
+    [2.5, 0, "2 years 6 months"],
     [0, 0, "no work experience yet"],
     [50, 0, "50 years"],
-  ])("%i years %i months reads back as %s", (y, m, text) => {
+  ])("%d years %d months reads back as %s", (y, m, text) => {
     expect(describeExperience(saved(y, m))).toBe(text);
   });
 });

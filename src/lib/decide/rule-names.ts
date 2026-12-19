@@ -41,6 +41,7 @@ export const RULE_NAMES: Record<string, string> = {
   "28": "Reply in kind",
   "29": "Emergency",
   "30": "Ask about their work",
+  "30a": "Role known: ask which program",
   "31": "Suggest a program",
   "31a": "Took the suggestion",
   "32": "Offer a call first",

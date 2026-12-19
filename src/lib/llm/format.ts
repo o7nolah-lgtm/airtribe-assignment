@@ -7,6 +7,8 @@ import type { LeadField, ProgramRef } from "../validation/types";
 export function describeExperience(years: number): string {
   if (years === 0) return "no work experience yet";
   const total = Math.round(years * 12);
+  // Not a whole number of months ("3.4 years"): said as they gave it.
+  if (Math.abs(years * 12 - total) > 0.1) return `${years} years`;
   const y = Math.floor(total / 12);
   const m = total % 12;
   const part = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;

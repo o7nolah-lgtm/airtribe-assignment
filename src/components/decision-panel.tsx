@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { describeExperience } from "@/lib/llm/format";
 import type { Decision } from "@/lib/client/api";
 import { modelLabel } from "@/lib/client/key-store";
 import { ruleName } from "@/lib/decide/rule-names";
@@ -252,7 +253,7 @@ function DetailsList({ d, programName }: { d: Decision; programName: (id: string
 
 function show(field: LeadField, v: unknown, programName: (id: string) => string): string {
   if (field === "program" && typeof v === "string") return programName(v);
-  if (field === "experience" && typeof v === "number") return `${v} ${v === 1 ? "year" : "years"}`;
+  if (field === "experience" && typeof v === "number") return describeExperience(v);
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 

@@ -187,6 +187,7 @@ Precedence (each has a test):
 | 28 | Nothing to act on and not off-topic: a hello, "ok", "thanks", "bye" | `GREET`: reply in kind | Nothing |
 | 29 | Intent `emergency` (someone's life, health or safety at risk) | `EMERGENCY`: care first, nothing asked this turn; a pending question waits. Ticket actions in the same message still run | Nothing |
 | 30 | Intent `exploring` (unsure which program), job role unknown | `EXPLORE`: ask about their work | Nothing |
+| 30a | Intent `exploring`, job role known, no program to suggest | `ASK_PROGRAM`: the programs they don't have. Never ask about their work again | `pending_question = program` |
 | 31 | `exploring`, job role known | `SUGGEST_PROGRAM`: one program, picked by `suggestProgram()` (pure, from the normalised role; no match → row 30), asked as "does that sound right?" | Pending confirm question |
 | 31a | Reply to a suggestion that engages ("sure, tell me", "what would I learn?") without naming another program, saying no or reporting an issue | Read as choosing that program | Program on contact |
 | 32 | Only contact details (name, email) still missing, and no interest shown yet (no `lead_interest`, no contact detail given, none asked before, no lead in focus) | `OFFER_CALL`: ask if they'd like the team to call before asking for details | Pending offer |

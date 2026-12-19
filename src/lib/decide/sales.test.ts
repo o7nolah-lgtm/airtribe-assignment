@@ -114,9 +114,9 @@ describe("unsure visitors (rows 30, 31)", () => {
     expect(d.conversation.pendingQuestion).toEqual({ kind: "confirm", field: "program", value: "Product Management" });
   });
 
-  it("unsure, role known but nothing fits: asks about their goal instead", () => {
+  it("unsure, role known but nothing fits: asks which program, not about their work again", () => {
     const d = run(said({ intents: ["exploring"], accepted: { jobRole: "Chef" } }));
-    expect(types(d)).toEqual(["EXPLORE"]);
+    expect(types(d)).toEqual(["ASK_PROGRAM"]);
   });
 
   it("never suggests a program they're already enrolled in", () => {

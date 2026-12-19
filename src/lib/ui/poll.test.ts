@@ -13,6 +13,10 @@ describe("pollDelay", () => {
     expect(pollDelay({ busy: false, failures: 0 })).toBeNull();
   });
 
+  it("stops for a chat that doesn't exist", () => {
+    expect(pollDelay({ busy: false, failures: 1, gone: true })).toBeNull();
+  });
+
   it("after a failed poll, tries again every 3 s, busy or not", () => {
     expect(RECONNECT_MS).toBe(3_000);
     for (const failures of [1, 2, 10]) {

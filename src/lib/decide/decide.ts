@@ -62,7 +62,7 @@ export function decide(input: DecideInput): Decision {
   // problem we were asking about is still filed, so it isn't lost.
   if (turn.actions.length === 0 && goodbyeOnly(said)) {
     turn.noQuestions = true;
-    if (input.conversation.pendingQuestion?.kind === "clarify") handleTickets(turn);
+    if (input.conversation.pendingQuestion?.kind === "clarify" || input.conversation.pendingQuestion?.kind === "which_ticket") handleTickets(turn);
     if (turn.actions.length === 0) add(turn, "36", { type: "GREET", done: true });
     turn.question = null;
     return finish(turn);
@@ -71,6 +71,12 @@ export function decide(input: DecideInput): Decision {
   // 33. A plain "no" outside a nudge: respect it. Stop asking, keep what
   // they shared, and don't mark them as not interested for good.
   if (turn.actions.length === 0 && respectNo(turn)) {
+    // "No" to "which ticket is this about?": what they told us is kept.
+    if (input.conversation.pendingQuestion?.kind === "which_ticket") {
+      turn.noQuestions = true;
+      handleTickets(turn);
+      if (turn.actions.length > 0) return finish(turn);
+    }
     add(turn, "33", { type: "RESPECT_NO" });
     return finish(turn);
   }
@@ -501,7 +507,13 @@ function answerWhichTicket(turn: Turn, pending: Extract<PendingQuestion, { kind:
     add(turn, "17", { type: "UPDATE_TICKET", ticketId: picked, details: joinDetails(pending.details, answer?.details) });
     return;
   }
-  if (turn.noQuestions) return;
+  if (turn.noQuestions) {
+    // They won't say which, and we don't ask again: keep the details on the
+    // newest of them. The reply names the ticket, so they can correct us.
+    const newest = turn.ticketsHere.filter((t) => pending.ticketIds.includes(t.id)).sort((a, b) => a.publicId.localeCompare(b.publicId, "en", { numeric: true })).at(-1);
+    if (newest) add(turn, "17", { type: "UPDATE_TICKET", ticketId: newest.id, details: joinDetails(pending.details, answer?.details) });
+    return;
+  }
   add(turn, "17", { type: "ASK_WHICH_TICKET", ticketIds: pending.ticketIds });
   // (handleIssue won't add a second one: see below.)
   turn.question = pending;
@@ -569,6 +581,13 @@ function handleLead(turn: Turn) {
     const suggestion = noSelling(turn) || fieldsToAskAgain(turn).length > 0 ? null : suggestProgram(known(turn).jobRole, input.programs, input.contact.enrollments.map((e) => e.programId));
     if (suggestion) return suggest(turn, suggestion);
     if (said.intents.includes("exploring") && !noSelling(turn)) {
+      // We know their work and have nothing to suggest for it: don't ask
+      // about it again, ask which of the programs they don't have yet.
+      const open = input.programs.filter((p) => p.active && !isEnrolled(input.contact, p.id));
+      if (known(turn).jobRole && open.length > 0) {
+        add(turn, "30a");
+        return askProgram(turn, open.map((p) => p.slug));
+      }
       add(turn, "30", { type: "EXPLORE" });
       return setQuestion(turn, { kind: "fields", fields: ["jobRole"] });
     }

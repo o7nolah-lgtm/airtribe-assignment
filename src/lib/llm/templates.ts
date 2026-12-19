@@ -146,9 +146,12 @@ export function draftReply(input: ReplyInput, variant = 0): Draft {
         slots.recap = recap(a.lead, programs);
         say(pick(["Thanks, here's what I have:\n{{recap}}\nThe team will reach out to you soon.", "Thanks, I've got everything:\n{{recap}}\nThe team will reach out to you soon."]));
         break;
-      case "UPDATE_LEAD":
-        say(`I've updated your ${joinAnd(Object.keys(a.changes).map((k) => lower(changeLabel(k))))}.`);
+      case "UPDATE_LEAD": {
+        // Two leads can get the same change: say it once.
+        const text = `I've updated your ${joinAnd(Object.keys(a.changes).map((k) => lower(changeLabel(k))))}.`;
+        if (!lines.includes(text)) say(text);
         break;
+      }
       case "ALREADY_LEAD":
         say(`You're already on the list for ${leadProgram(a.leadId)}. The team will reach out to you.`);
         break;
