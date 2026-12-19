@@ -199,10 +199,3 @@ in `src/lib/pipeline/timing.ts`, and a test checks that they agree.
 each preview gets its own copy of the database, branched from the main one,
 so it has the schema and the demo contacts. Without it, previews share the
 production database.
-
-## Known limits
-
-- Fallback replies are English, even in a Hinglish chat. The decision panel
-  shows when a fallback was used.
-- Nudges are sent by hand, with no scheduling or follow-ups.
-- The code check for a detail asked twice reads English and Hinglish only.
